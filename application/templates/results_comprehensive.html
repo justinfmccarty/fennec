@@ -1,0 +1,346 @@
+{% extends "base.html" %}
+
+{% block title %}Results - Building Energy Use Estimate{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h2>Building Energy Use Results</h2>
+</div>
+
+<!-- Calculation Mode Indicator -->
+{% if results.get('hourly_mode') %}
+<div style="background-color: #e8f5e9; border-left: 4px solid #4CAF50; padding: 1rem; margin-bottom: 2rem;">
+  <p style="margin: 0; color: #2e7d32; font-weight: 600;">
+    ✓ Hourly Calculation Mode (8,760 hourly timesteps)
+    {% if results.epw_location %}
+    <br><span style="font-weight: normal;">EPW Climate Data: {{ results.epw_location }}</span>
+    {% endif %}
+  </p>
+</div>
+{% else %}
+<div style="background-color: #e3f2fd; border-left: 4px solid #2196F3; padding: 1rem; margin-bottom: 2rem;">
+  <p style="margin: 0; color: #1565c0; font-weight: 600;">
+    ⊙ Monthly Calculation Mode (12 monthly timesteps)
+  </p>
+</div>
+{% endif %}
+
+<!-- Comprehensive Energy Summary -->
+<div class="result-box">
+  <h4 style="text-align: center; margin-bottom: 2rem;">Annual Energy Summary</h4>
+  <div class="row">
+    <div class="six columns">
+      <div class="result-label">Total Building Energy</div>
+      <div class="result-value">{{ results.summary.total_energy_kwh }}</div>
+      <div class="result-label">kWh/year</div>
+    </div>
+    <div class="six columns">
+      <div class="result-label">Specific Energy Use</div>
+      <div class="result-value">{{ results.summary.specific_energy_kwh_m2 }}</div>
+      <div class="result-label">kWh/m²/year</div>
+    </div>
+  </div>
+  
+  <!-- Energy Breakdown by Category -->
+  <div style="margin-top: 2rem;">
+    <table style="margin: 0;">
+      <thead>
+        <tr>
+          <th>Energy Use Category</th>
+          <th>Annual Energy (kWh)</th>
+          <th>Percentage</th>
+          <th>Type</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>Heating</strong></td>
+          <td>{{ results.summary.heating_energy_kwh }}</td>
+          <td>{{ "%.1f"|format(results.summary.breakdown_pct.heating) }}%</td>
+          <td>Thermal</td>
+        </tr>
+        <tr>
+          <td><strong>Cooling</strong></td>
+          <td>{{ results.summary.cooling_energy_kwh }}</td>
+          <td>{{ "%.1f"|format(results.summary.breakdown_pct.cooling) }}%</td>
+          <td>Thermal</td>
+        </tr>
+        <tr>
+          <td><strong>Hot Water</strong></td>
+          <td>{{ results.summary.dhw_energy_kwh }}</td>
+          <td>{{ "%.1f"|format(results.summary.breakdown_pct.dhw) }}%</td>
+          <td>Thermal</td>
+        </tr>
+        <tr>
+          <td><strong>Lighting</strong></td>
+          <td>{{ results.summary.lighting_energy_kwh }}</td>
+          <td>{{ "%.1f"|format(results.summary.breakdown_pct.lighting) }}%</td>
+          <td>Electric</td>
+        </tr>
+        <tr>
+          <td><strong>Plug Loads</strong></td>
+          <td>{{ results.summary.equipment_energy_kwh }}</td>
+          <td>{{ "%.1f"|format(results.summary.breakdown_pct.equipment) }}%</td>
+          <td>Electric</td>
+        </tr>
+        <tr style="border-top: 3px solid #000; background-color: #f0f0f0;">
+          <td><strong>TOTAL</strong></td>
+          <td><strong>{{ results.summary.total_energy_kwh }}</strong></td>
+          <td><strong>100%</strong></td>
+          <td>-</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  
+  <!-- Thermal vs Electric Breakdown -->
+  <div style="margin-top: 2rem;">
+    <div class="row">
+      <div class="six columns">
+        <p><strong>Total Thermal Energy:</strong> {{ results.summary.total_thermal_kwh }} kWh</p>
+        <p style="font-size: 0.9rem; color: #666;">(Heating + Cooling + Hot Water)</p>
+      </div>
+      <div class="six columns">
+        <p><strong>Total Electric Energy:</strong> {{ results.summary.total_electric_kwh }} kWh</p>
+        <p style="font-size: 0.9rem; color: #666;">(Lighting + Plug Loads)</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Monthly Breakdown -->
+<div class="section-header">Monthly Energy Breakdown</div>
+<table>
+  <thead>
+    <tr>
+      <th>Month</th>
+      <th>Heating<br>(kWh)</th>
+      <th>Cooling<br>(kWh)</th>
+      <th>Hot Water<br>(kWh)</th>
+      <th>Lighting<br>(kWh)</th>
+      <th>Equipment<br>(kWh)</th>
+      <th>Total<br>(kWh)</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% set month_names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] %}
+    {% for month_data in results.summary.monthly_summary %}
+    <tr>
+      <td>{{ month_names[month_data.month - 1] }}</td>
+      <td>{{ "%.1f"|format(month_data.heating) }}</td>
+      <td>{{ "%.1f"|format(month_data.cooling) }}</td>
+      <td>{{ "%.1f"|format(month_data.dhw) }}</td>
+      <td>{{ "%.1f"|format(month_data.lighting) }}</td>
+      <td>{{ "%.1f"|format(month_data.equipment) }}</td>
+      <td><strong>{{ "%.1f"|format(month_data.total) }}</strong></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<!-- Detailed Results by Category -->
+<div class="section-header">Detailed Results</div>
+
+<!-- Heating Details -->
+<h5>Heating</h5>
+<div class="row">
+  <div class="four columns">
+    <p><strong>Annual Demand:</strong> {{ results.heating.total_heating_demand_kwh }} kWh</p>
+  </div>
+  <div class="four columns">
+    <p><strong>Specific Demand:</strong> {{ results.heating.specific_heating_demand_kwh_m2 }} kWh/m²</p>
+  </div>
+  <div class="four columns">
+    <p><strong>H<sub>T</sub>:</strong> {{ results.heating.H_T }} W/K</p>
+  </div>
+</div>
+
+<!-- Cooling Details -->
+<h5>Cooling</h5>
+<div class="row">
+  <div class="four columns">
+    <p><strong>Annual Demand:</strong> {{ results.cooling.total_cooling_demand_kwh }} kWh</p>
+  </div>
+  <div class="four columns">
+    <p><strong>Specific Demand:</strong> {{ results.cooling.specific_cooling_demand_kwh_m2 }} kWh/m²</p>
+  </div>
+  <div class="four columns">
+    <p><strong>H<sub>V</sub>:</strong> {{ results.cooling.H_V }} W/K</p>
+  </div>
+</div>
+
+<!-- DHW Details -->
+<h5>Domestic Hot Water</h5>
+<div class="row">
+  <div class="twelve columns">
+    <p><strong>Annual Demand:</strong> {{ results.dhw.total_dhw_demand_kwh }} kWh</p>
+  </div>
+</div>
+
+<!-- Lighting & Equipment -->
+<h5>Lighting & Equipment</h5>
+<div class="row">
+  <div class="six columns">
+    <p><strong>Lighting Annual Use:</strong> {{ results.summary.lighting_energy_kwh }} kWh (Electric)</p>
+  </div>
+  <div class="six columns">
+    <p><strong>Equipment Annual Use:</strong> {{ results.summary.equipment_energy_kwh }} kWh (Electric)</p>
+  </div>
+</div>
+
+<!-- Input Summary -->
+<div class="section-header">Input Summary</div>
+<div class="row">
+  <div class="four columns">
+    <h6>Building Envelope</h6>
+    <p><strong>Floor Area:</strong> {{ inputs.floor_area }} m²</p>
+    <p><strong>Opaque Area:</strong> {{ inputs.opaque_area }} m²</p>
+    <p><strong>Window Area:</strong> {{ inputs.window_area }} m²</p>
+    <p><strong>U-Value Opaque:</strong> {{ inputs.u_value_opaque }} W/m²K</p>
+    <p><strong>U-Value Windows:</strong> {{ inputs.u_value_window }} W/m²K</p>
+  </div>
+  <div class="four columns">
+    <h6>Setpoints</h6>
+    <p><strong>Heating Setpoint:</strong> {{ inputs.heating_setpoint }}°C</p>
+    <p><strong>Cooling Setpoint:</strong> {{ inputs.cooling_setpoint }}°C</p>
+    
+    <h6 style="margin-top: 1.5rem;">Ventilation</h6>
+    <p><strong>Outdoor Air Flow:</strong> {{ inputs.outdoor_air_flow }} m³/h/m²</p>
+    <p><strong>Heat Recovery:</strong> {{ inputs.heat_recovery }}</p>
+  </div>
+  <div class="four columns">
+    <h6>Domestic Hot Water</h6>
+    <p><strong>Daily Usage:</strong> {{ inputs.daily_water_usage }} L/day</p>
+    <p><strong>DHW Setpoint:</strong> {{ inputs.dhw_setpoint }}°C</p>
+  </div>
+</div>
+
+<!-- Hourly Data Downloads (if in hourly mode) -->
+{% if results.get('hourly_mode') %}
+<div class="section-header">Hourly Data Export</div>
+<p>Download complete hourly (8,760 timestep) results for detailed analysis:</p>
+
+<div class="row">
+  <div class="six columns">
+    <button onclick="downloadHourlyHeating()" class="button" style="width: 100%;">⬇ Heating Hourly Data (CSV)</button>
+  </div>
+  <div class="six columns">
+    <button onclick="downloadHourlyCooling()" class="button" style="width: 100%;">⬇ Cooling Hourly Data (CSV)</button>
+  </div>
+</div>
+
+<div class="row" style="margin-top: 0.5rem;">
+  <div class="six columns">
+    <button onclick="downloadHourlyDHW()" class="button" style="width: 100%;">⬇ DHW Hourly Data (CSV)</button>
+  </div>
+  <div class="six columns">
+    <button onclick="downloadHourlyAll()" class="button" style="width: 100%;">⬇ All Energy Uses (CSV)</button>
+  </div>
+</div>
+{% endif %}
+
+<!-- Actions -->
+<div class="row" style="margin-top: 3rem;">
+  <div class="six columns">
+    <a href="/" class="button" style="width: 100%;">New Calculation</a>
+  </div>
+  <div class="six columns">
+    <button onclick="window.print()" class="button" style="width: 100%;">Print Results</button>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  @media print {
+    .button {
+      display: none;
+    }
+    .footer {
+      page-break-after: avoid;
+    }
+  }
+</style>
+{% endblock %}
+
+{% block extra_js %}
+{% if results.get('hourly_mode') %}
+<script>
+// Hourly data download functions
+function downloadHourlyHeating() {
+  const data = {{ results.heating.hourly_results | tojson }};
+  downloadCSV(data, 'heating_hourly_data.csv', [
+    'hour', 'month', 'transmission_loss', 'ventilation_loss', 
+    'solar_gain', 'internal_gain', 'total_gain', 'utilization_factor', 
+    'heating_demand', 'outdoor_temp'
+  ]);
+}
+
+function downloadHourlyCooling() {
+  const data = {{ results.cooling.hourly_results | tojson }};
+  downloadCSV(data, 'cooling_hourly_data.csv', [
+    'hour', 'month', 'transmission_gain', 'ventilation_gain',
+    'solar_gain', 'internal_gain', 'cooling_demand', 'outdoor_temp'
+  ]);
+}
+
+function downloadHourlyDHW() {
+  const data = {{ results.dhw.hourly_results | tojson }};
+  downloadCSV(data, 'dhw_hourly_data.csv', [
+    'hour', 'month', 'water_heating', 'storage_loss',
+    'distribution_loss', 'total_dhw', 'cold_water_temp', 'temp_rise'
+  ]);
+}
+
+function downloadHourlyAll() {
+  // Combine all hourly data
+  const heating = {{ results.heating.hourly_results | tojson }};
+  const cooling = {{ results.cooling.hourly_results | tojson }};
+  const dhw = {{ results.dhw.hourly_results | tojson }};
+  
+  const combined = heating.map((h, i) => ({
+    hour: h.hour,
+    month: h.month,
+    outdoor_temp: h.outdoor_temp,
+    heating_demand: h.heating_demand,
+    cooling_demand: cooling[i].cooling_demand,
+    dhw_demand: dhw[i].total_dhw,
+    total_demand: h.heating_demand + cooling[i].cooling_demand + dhw[i].total_dhw
+  }));
+  
+  downloadCSV(combined, 'all_energy_hourly_data.csv', [
+    'hour', 'month', 'outdoor_temp', 'heating_demand', 
+    'cooling_demand', 'dhw_demand', 'total_demand'
+  ]);
+}
+
+function downloadCSV(data, filename, headers) {
+  // Create CSV content
+  let csv = headers.join(',') + '\\n';
+  
+  data.forEach(row => {
+    const values = headers.map(header => {
+      const value = row[header];
+      return value !== undefined ? value : '';
+    });
+    csv += values.join(',') + '\\n';
+  });
+  
+  // Create download link
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  window.URL.revokeObjectURL(url);
+}
+</script>
+{% endif %}
+{% endblock %}
+
+

@@ -1,0 +1,385 @@
+{% extends "base.html" %}
+
+{% block title %}Method - Building Energy Use Estimate{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h2>Calculation Method</h2>
+</div>
+
+<!-- Overview -->
+<section style="margin-bottom: 3rem;">
+  <h4>Overview</h4>
+  <p>
+    This tool implements a <strong>comprehensive building energy calculator</strong> that estimates five major energy uses:
+  </p>
+  <ul>
+    <li><strong>Space Heating:</strong> Based on ISO 13790 quasi-steady-state heat balance method</li>
+    <li><strong>Space Cooling:</strong> Adapted heat balance method for cooling loads</li>
+    <li><strong>Domestic Hot Water (DHW):</strong> Water heating energy based on usage and temperature rise</li>
+    <li><strong>Lighting:</strong> Electricity use for lighting systems</li>
+    <li><strong>Plug Loads:</strong> Electricity use for equipment and appliances</li>
+  </ul>
+  <p>
+    The calculator supports monthly timestep calculations, with hourly mode available for heating when EPW files are uploaded.
+  </p>
+</section>
+
+<!-- Energy Balance Equations -->
+<div class="section-header">Energy Balance Equations</div>
+
+<section style="margin-bottom: 3rem;">
+  <h5>1. Space Heating</h5>
+  <p>Net heating demand when outdoor temperature is below heating setpoint:</p>
+  <div style="background-color: #f8f8f8; padding: 1rem; border-left: 4px solid #000; margin: 1rem 0;">
+    <p style="font-size: 1.2rem; margin: 0; font-family: 'Courier New', monospace;">
+      <strong>Q<sub>H</sub> = Q<sub>T</sub> + Q<sub>V</sub> - η<sub>g</sub> × (Q<sub>i</sub> + Q<sub>s</sub>)</strong>
+    </p>
+  </div>
+  <p>Internal and solar gains <em>reduce</em> heating demand.</p>
+
+  <h5>2. Space Cooling</h5>
+  <p>Net cooling demand when outdoor temperature is above cooling setpoint:</p>
+  <div style="background-color: #f8f8f8; padding: 1rem; border-left: 4px solid #000; margin: 1rem 0;">
+    <p style="font-size: 1.2rem; margin: 0; font-family: 'Courier New', monospace;">
+      <strong>Q<sub>C</sub> = Q<sub>T</sub> + Q<sub>V</sub> + Q<sub>i</sub> + Q<sub>s</sub></strong>
+    </p>
+  </div>
+  <p>All gains <em>add to</em> cooling demand (must be removed by cooling system).</p>
+
+  <h5>3. Domestic Hot Water</h5>
+  <div style="background-color: #f8f8f8; padding: 1rem; border-left: 4px solid #000; margin: 1rem 0;">
+    <p style="font-size: 1.2rem; margin: 0; font-family: 'Courier New', monospace;">
+      <strong>Q<sub>DHW</sub> = Q<sub>heating</sub> + Q<sub>storage</sub> + Q<sub>distribution</sub></strong>
+    </p>
+  </div>
+  <p>Includes water heating, tank standby losses, and distribution losses.</p>
+
+  <h5>4. Lighting Energy</h5>
+  <div style="background-color: #f8f8f8; padding: 1rem; border-left: 4px solid #000; margin: 1rem 0;">
+    <p style="font-size: 1.2rem; margin: 0; font-family: 'Courier New', monospace;">
+      <strong>E<sub>lighting</sub> = P<sub>lighting</sub> × t<sub>operating</sub></strong>
+    </p>
+  </div>
+  <p>Electricity consumption (also generates internal heat gain).</p>
+
+  <h5>5. Equipment/Plug Loads</h5>
+  <div style="background-color: #f8f8f8; padding: 1rem; border-left: 4px solid #000; margin: 1rem 0;">
+    <p style="font-size: 1.2rem; margin: 0; font-family: 'Courier New', monospace;">
+      <strong>E<sub>equipment</sub> = P<sub>equipment</sub> × t<sub>operating</sub></strong>
+    </p>
+  </div>
+  <p>Electricity consumption for appliances and equipment (also generates internal heat gain).</p>
+</section>
+
+<!-- Input Parameters -->
+<div class="section-header">Input Parameters</div>
+<section style="margin-bottom: 3rem;">
+  
+  <h5>Building Envelope</h5>
+  <table>
+    <thead>
+      <tr>
+        <th>Parameter</th>
+        <th>Symbol</th>
+        <th>Unit</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Conditioned Floor Area</td>
+        <td>A<sub>floor</sub></td>
+        <td>m²</td>
+        <td>Total heated/cooled floor area</td>
+      </tr>
+      <tr>
+        <td>Opaque Envelope Area</td>
+        <td>A<sub>op</sub></td>
+        <td>m²</td>
+        <td>Walls, roof, and floor area</td>
+      </tr>
+      <tr>
+        <td>Window Area</td>
+        <td>A<sub>w</sub></td>
+        <td>m²</td>
+        <td>Total glazed area</td>
+      </tr>
+      <tr>
+        <td>U-Value Opaque</td>
+        <td>U<sub>op</sub></td>
+        <td>W/m²K</td>
+        <td>Thermal transmittance of opaque surfaces</td>
+      </tr>
+      <tr>
+        <td>U-Value Windows</td>
+        <td>U<sub>w</sub></td>
+        <td>W/m²K</td>
+        <td>Thermal transmittance of windows</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h5 style="margin-top: 2rem;">Ventilation</h5>
+  <table>
+    <thead>
+      <tr>
+        <th>Parameter</th>
+        <th>Symbol</th>
+        <th>Unit</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Outdoor Air Flow</td>
+        <td>V̇<sub>e</sub></td>
+        <td>m³/h/m²</td>
+        <td>Mechanical ventilation rate per floor area</td>
+      </tr>
+      <tr>
+        <td>Infiltration</td>
+        <td>V̇<sub>inf</sub></td>
+        <td>m³/h/m²</td>
+        <td>Uncontrolled air leakage rate</td>
+      </tr>
+      <tr>
+        <td>Heat Recovery</td>
+        <td>η<sub>rec</sub></td>
+        <td>-</td>
+        <td>Heat recovery efficiency (0 = none, 1 = perfect)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h5 style="margin-top: 2rem;">Solar & Climate</h5>
+  <table>
+    <thead>
+      <tr>
+        <th>Parameter</th>
+        <th>Symbol</th>
+        <th>Unit</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>G-Value</td>
+        <td>g</td>
+        <td>-</td>
+        <td>Solar heat gain coefficient of glazing</td>
+      </tr>
+      <tr>
+        <td>Shading Factor</td>
+        <td>f<sub>V</sub></td>
+        <td>-</td>
+        <td>External shading reduction factor</td>
+      </tr>
+      <tr>
+        <td>Form Factor</td>
+        <td>F<sub>F</sub></td>
+        <td>-</td>
+        <td>Orientation and tilt correction</td>
+      </tr>
+      <tr>
+        <td>Heating Setpoint</td>
+        <td>T<sub>h</sub></td>
+        <td>°C</td>
+        <td>Heating setpoint temperature</td>
+      </tr>
+      <tr>
+        <td>Cooling Setpoint</td>
+        <td>T<sub>c</sub></td>
+        <td>°C</td>
+        <td>Cooling setpoint temperature</td>
+      </tr>
+      <tr>
+        <td>Time Constant</td>
+        <td>τ</td>
+        <td>hours</td>
+        <td>Building thermal mass indicator</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h5 style="margin-top: 2rem;">Domestic Hot Water</h5>
+  <table>
+    <thead>
+      <tr>
+        <th>Parameter</th>
+        <th>Symbol</th>
+        <th>Unit</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Daily Usage</td>
+        <td>V<sub>DHW</sub></td>
+        <td>L/day</td>
+        <td>Daily hot water consumption</td>
+      </tr>
+      <tr>
+        <td>DHW Setpoint</td>
+        <td>T<sub>DHW</sub></td>
+        <td>°C</td>
+        <td>Hot water storage temperature</td>
+      </tr>
+      <tr>
+        <td>Cold Water Temp</td>
+        <td>T<sub>cold</sub></td>
+        <td>°C</td>
+        <td>Incoming cold water temperature (monthly)</td>
+      </tr>
+      <tr>
+        <td>Tank Volume</td>
+        <td>V<sub>tank</sub></td>
+        <td>L</td>
+        <td>Hot water storage tank volume</td>
+      </tr>
+      <tr>
+        <td>Standby Loss</td>
+        <td>Q<sub>loss</sub></td>
+        <td>kWh/day</td>
+        <td>Tank heat loss rate</td>
+      </tr>
+      <tr>
+        <td>Distribution Efficiency</td>
+        <td>η<sub>dist</sub></td>
+        <td>-</td>
+        <td>Pipe distribution system efficiency</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- Calculation Steps -->
+<div class="section-header">Calculation Steps</div>
+<section style="margin-bottom: 3rem;">
+  
+  <h5>1. Transmission Heat Losses</h5>
+  <div style="background-color: #f8f8f8; padding: 1rem; margin: 1rem 0; font-family: 'Courier New', monospace;">
+    H<sub>T</sub> = A<sub>op</sub> × U<sub>op</sub> + A<sub>w</sub> × U<sub>w</sub><br>
+    Q<sub>T</sub> = H<sub>T</sub> × (T<sub>i</sub> - T<sub>e</sub>) × t
+  </div>
+  <p>Where H<sub>T</sub> is the transmission heat transfer coefficient (W/K) and t is time duration (hours).</p>
+
+  <h5>2. Ventilation Heat Losses</h5>
+  <div style="background-color: #f8f8f8; padding: 1rem; margin: 1rem 0; font-family: 'Courier New', monospace;">
+    V̇<sub>th</sub> = V̇<sub>e</sub> × (1 - η<sub>rec</sub>) + V̇<sub>inf</sub><br>
+    H<sub>V</sub> = (V̇<sub>th</sub> × A<sub>floor</sub> / 3600) × ρ × c<sub>p</sub><br>
+    Q<sub>V</sub> = H<sub>V</sub> × (T<sub>i</sub> - T<sub>e</sub>) × t
+  </div>
+  <p>
+    Where ρ = 1.2 kg/m³ (air density) and c<sub>p</sub> = 1005 J/(kg·K) (specific heat capacity of air).
+  </p>
+
+  <h5>3. Solar Heat Gains</h5>
+  <div style="background-color: #f8f8f8; padding: 1rem; margin: 1rem 0; font-family: 'Courier New', monospace;">
+    Q<sub>s</sub> = G × F<sub>F</sub> × A<sub>w</sub> × g × f<sub>V</sub>
+  </div>
+  <p>
+    Where G is the global horizontal irradiance (kWh/m² for monthly mode, Wh/m² for hourly mode).
+  </p>
+
+  <h5>4. Internal Heat Gains</h5>
+  <div style="background-color: #f8f8f8; padding: 1rem; margin: 1rem 0; font-family: 'Courier New', monospace;">
+    Q<sub>i</sub> = Φ<sub>people</sub> × t<sub>people</sub> + Φ<sub>lighting</sub> × t<sub>lighting</sub> + Φ<sub>appliances</sub> × t<sub>appliances</sub>
+  </div>
+  <p>Where Φ is power (W) and t is operating duration (hours).</p>
+
+  <h5>5. Utilization Factor</h5>
+  <p>The utilization factor accounts for the building's thermal mass:</p>
+  <div style="background-color: #f8f8f8; padding: 1rem; margin: 1rem 0; font-family: 'Courier New', monospace;">
+    γ = (Q<sub>i</sub> + Q<sub>s</sub>) / (Q<sub>T</sub> + Q<sub>V</sub>)<br><br>
+    If γ ≤ 0: η<sub>g</sub> = 0<br>
+    If γ < 1: η<sub>g</sub> = 1<br>
+    If γ ≥ 1: η<sub>g</sub> = (1 - γ<sup>a</sup>) / (1 - γ<sup>a+1</sup>)<br>
+    where a = 1 + τ/15
+  </div>
+  <p>
+    When gains exceed losses (γ > 1), only a fraction of the gains can be utilized due to the building's 
+    limited thermal storage capacity. Buildings with higher thermal mass (larger τ) can utilize more gains.
+  </p>
+</section>
+
+<!-- Output Parameters -->
+<div class="section-header">Output Parameters</div>
+<section style="margin-bottom: 3rem;">
+  <table>
+    <thead>
+      <tr>
+        <th>Output</th>
+        <th>Unit</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>Total Building Energy</td>
+        <td>kWh/year</td>
+        <td>Sum of all five energy uses</td>
+      </tr>
+      <tr>
+        <td>Specific Energy Use</td>
+        <td>kWh/m²/year</td>
+        <td>Total energy per floor area (key benchmark)</td>
+      </tr>
+      <tr>
+        <td>Heating Energy</td>
+        <td>kWh/year</td>
+        <td>Annual space heating demand (thermal)</td>
+      </tr>
+      <tr>
+        <td>Cooling Energy</td>
+        <td>kWh/year</td>
+        <td>Annual space cooling demand (thermal)</td>
+      </tr>
+      <tr>
+        <td>DHW Energy</td>
+        <td>kWh/year</td>
+        <td>Annual domestic hot water demand (thermal)</td>
+      </tr>
+      <tr>
+        <td>Lighting Energy</td>
+        <td>kWh/year</td>
+        <td>Annual lighting electricity use</td>
+      </tr>
+      <tr>
+        <td>Equipment Energy</td>
+        <td>kWh/year</td>
+        <td>Annual plug load electricity use</td>
+      </tr>
+      <tr>
+        <td>Total Thermal</td>
+        <td>kWh/year</td>
+        <td>Sum of heating, cooling, and DHW</td>
+      </tr>
+      <tr>
+        <td>Total Electric</td>
+        <td>kWh/year</td>
+        <td>Sum of lighting and equipment</td>
+      </tr>
+      <tr>
+        <td>Monthly Breakdown</td>
+        <td>kWh/month</td>
+        <td>All five energy uses by month</td>
+      </tr>
+    </tbody>
+  </table>
+</section>
+
+<!-- References -->
+<div class="section-header">References</div>
+<section style="margin-bottom: 3rem;">
+  <ul>
+    <li>ISO 13790:2008 - Energy performance of buildings - Calculation of energy use for space heating and cooling</li>
+    <li>SIA 380/1:2009 - Thermal energy in buildings (Swiss standard)</li>
+    <li>EnergyPlus Weather Data: <a href="https://energyplus.net/weather" target="_blank">energyplus.net/weather</a></li>
+    <li>Climate.OneBuilding.Org: <a href="https://climate.onebuilding.org/" target="_blank">climate.onebuilding.org</a></li>
+  </ul>
+</section>
+
+{% endblock %}
+

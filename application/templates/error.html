@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+
+{% block title %}Error - Building Energy Use Estimate{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h2>Error</h2>
+</div>
+
+<div class="result-box" style="border-color: #000;">
+  <h3 style="color: #000;">Calculation Error</h3>
+  <p>An error occurred while calculating the heating demand:</p>
+  <p style="background-color: #f0f0f0; padding: 1rem; border-left: 3px solid #000;">
+    <code>{{ error }}</code>
+  </p>
+  
+  <p>Please check your inputs and try again.</p>
+  
+  <div style="margin-top: 2rem;">
+    <a href="/" class="button">Back to Calculator</a>
+  </div>
+</div>
+
+{% endblock %}
+

@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+
+{% block title %}Results - Building Energy Use Estimate{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h2>Heating Demand Results</h2>
+</div>
+
+<!-- Main Results -->
+<div class="result-box">
+  {% if results.get('hourly_mode') %}
+  <p style="text-align: center; color: #2e7d32; font-weight: 600; margin-bottom: 1rem;">
+    ✓ Hourly Calculation Mode (EPW Climate Data: {{ results.epw_location }})
+  </p>
+  {% endif %}
+  <div class="row">
+    <div class="six columns">
+      <div class="result-label">Annual Heating Demand</div>
+      <div class="result-value">{{ results.total_heating_demand_kwh }}</div>
+      <div class="result-label">kWh</div>
+    </div>
+    <div class="six columns">
+      <div class="result-label">Specific Heating Demand</div>
+      <div class="result-value">{{ results.specific_heating_demand_kwh_m2 }}</div>
+      <div class="result-label">kWh/m²</div>
+    </div>
+  </div>
+</div>
+
+<!-- Heat Transfer Coefficients -->
+<div class="section-header">Heat Transfer Coefficients</div>
+<div class="row">
+  <div class="six columns">
+    <p><strong>Transmission (H<sub>T</sub>):</strong> {{ results.H_T }} W/K</p>
+  </div>
+  <div class="six columns">
+    <p><strong>Ventilation (H<sub>V</sub>):</strong> {{ results.H_V }} W/K</p>
+  </div>
+</div>
+
+<!-- Monthly Breakdown -->
+<div class="section-header">Monthly Summary</div>
+<table>
+  <thead>
+    <tr>
+      <th>Month</th>
+      <th>Trans. Loss<br>(kWh)</th>
+      <th>Vent. Loss<br>(kWh)</th>
+      <th>Total Loss<br>(kWh)</th>
+      <th>Solar Gain<br>(kWh)</th>
+      <th>Internal Gain<br>(kWh)</th>
+      <th>Util. Factor</th>
+      <th>Heating Demand<br>(kWh)</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% set month_names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] %}
+    {% for month in results.monthly_results %}
+    <tr>
+      <td>{{ month_names[month.month - 1] }}</td>
+      <td>{{ "%.1f"|format(month.transmission_loss) }}</td>
+      <td>{{ "%.1f"|format(month.ventilation_loss) }}</td>
+      <td>{{ "%.1f"|format(month.total_loss) }}</td>
+      <td>{{ "%.1f"|format(month.solar_gain) }}</td>
+      <td>{{ "%.1f"|format(month.internal_gain) }}</td>
+      <td>{{ "%.3f"|format(month.utilization_factor) }}</td>
+      <td><strong>{{ "%.1f"|format(month.heating_demand) }}</strong></td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+{% if results.get('hourly_mode') and results.get('hourly_results') %}
+<!-- Hourly Data Download -->
+<div class="section-header">Hourly Data</div>
+<p>Hourly heating demand calculation completed with {{ results.hourly_results|length }} hourly timesteps.</p>
+<p style="font-size: 0.9rem; color: #666;">
+  Due to the large volume of hourly data (8,760 hours), detailed hourly results can be downloaded as a CSV file for further analysis.
+</p>
+<div style="margin-top: 1rem;">
+  <button onclick="downloadHourlyCSV()" class="button">Download Hourly Data as CSV</button>
+</div>
+
+<script>
+function downloadHourlyCSV() {
+  const data = {{ results.hourly_results|tojson }};
+  
+  // Create CSV content
+  let csv = 'Hour,Temperature(°C),Transmission Loss(kWh),Ventilation Loss(kWh),Total Loss(kWh),Solar Gain(kWh),Internal Gain(kWh),Total Gain(kWh),Utilization Factor,Heating Demand(kWh)\n';
+  
+  data.forEach(row => {
+    csv += `${row.hour},${row.temperature.toFixed(2)},${row.transmission_loss.toFixed(4)},${row.ventilation_loss.toFixed(4)},${row.total_loss.toFixed(4)},${row.solar_gain.toFixed(4)},${row.internal_gain.toFixed(4)},${row.total_gain.toFixed(4)},${row.utilization_factor.toFixed(4)},${row.heating_demand.toFixed(4)}\n`;
+  });
+  
+  // Create blob and download
+  const blob = new Blob([csv], { type: 'text/csv' });
+  const url = window.URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'hourly_heating_demand.csv';
+  a.click();
+  window.URL.revokeObjectURL(url);
+}
+</script>
+{% endif %}
+
+<!-- Input Summary -->
+<div class="section-header">Input Summary</div>
+<div class="row">
+  <div class="six columns">
+    <h6>Building Envelope</h6>
+    <p><strong>Floor Area:</strong> {{ inputs.floor_area }} m²</p>
+    <p><strong>Opaque Area:</strong> {{ inputs.opaque_area }} m²</p>
+    <p><strong>Window Area:</strong> {{ inputs.window_area }} m²</p>
+    <p><strong>U-Value Opaque:</strong> {{ inputs.u_value_opaque }} W/m²K</p>
+    <p><strong>U-Value Windows:</strong> {{ inputs.u_value_window }} W/m²K</p>
+  </div>
+  <div class="six columns">
+    <h6>Ventilation</h6>
+    <p><strong>Outdoor Air Flow:</strong> {{ inputs.outdoor_air_flow }} m³/h/m²</p>
+    <p><strong>Infiltration:</strong> {{ inputs.infiltration }} m³/h/m²</p>
+    <p><strong>Heat Recovery:</strong> {{ inputs.heat_recovery }}</p>
+    
+    <h6 style="margin-top: 2rem;">Solar Parameters</h6>
+    <p><strong>G-Value:</strong> {{ inputs.g_value }}</p>
+    <p><strong>Shading Factor:</strong> {{ inputs.shading_factor }}</p>
+  </div>
+</div>
+
+<!-- Actions -->
+<div class="row" style="margin-top: 3rem;">
+  <div class="six columns">
+    <a href="/" class="button" style="width: 100%;">New Calculation</a>
+  </div>
+  <div class="six columns">
+    <button onclick="window.print()" class="button" style="width: 100%;">Print Results</button>
+  </div>
+</div>
+
+{% endblock %}
+
+{% block extra_css %}
+<style>
+  @media print {
+    .button {
+      display: none;
+    }
+    .footer {
+      page-break-after: avoid;
+    }
+  }
+</style>
+{% endblock %}
+

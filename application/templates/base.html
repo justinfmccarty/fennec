@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{% block title %}Building Heating Demand Calculator{% endblock %}</title>
+  <meta name="description" content="Calculate annual heating demand for buildings">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <link href="//fonts.googleapis.com/css?family=Raleway:400,300,600" rel="stylesheet" type="text/css">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/normalize.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/skeleton.css') }}">
+  
+  <style>
+    body {
+      background-color: #fff;
+      color: #000;
+      margin: 0;
+      padding: 0;
+    }
+    .app-header {
+      background-color: #000;
+      color: #fff;
+      padding: 1.5rem 0;
+      margin-bottom: 2rem;
+      border-bottom: 3px solid #000;
+    }
+    .app-header .container {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      max-width: 1200px;
+    }
+    .app-title {
+      font-size: 2rem;
+      font-weight: 600;
+      margin: 0;
+      color: #fff;
+    }
+    .nav-buttons {
+      display: flex;
+      gap: 0.5rem;
+    }
+    .nav-button {
+      background-color: transparent;
+      color: #fff;
+      border: 2px solid #fff;
+      padding: 0.5rem 1.5rem;
+      font-size: 1.1rem;
+      font-weight: 600;
+      text-decoration: none;
+      display: inline-block;
+      transition: all 0.2s;
+      border-radius: 0;
+      margin: 0;
+      height: auto;
+      line-height: 1.4;
+    }
+    .nav-button:hover {
+      background-color: #fff;
+      color: #000;
+      border-color: #fff;
+    }
+    .nav-button.active {
+      background-color: #fff;
+      color: #000;
+      border-color: #fff;
+    }
+    .container {
+      max-width: 1200px;
+    }
+    .page-header {
+      margin-top: 2rem;
+      margin-bottom: 2rem;
+      border-bottom: 2px solid #000;
+      padding-bottom: 1rem;
+    }
+    .page-header h2 {
+      margin-bottom: 0;
+      color: #000;
+      font-weight: 600;
+    }
+    .section-header {
+      background-color: #000;
+      color: #fff;
+      padding: 0.5rem 1rem;
+      margin-top: 2rem;
+      margin-bottom: 1rem;
+      font-weight: 600;
+      font-size: 1.4rem;
+    }
+    .input-group {
+      margin-bottom: 1.5rem;
+    }
+    label {
+      color: #000;
+      font-weight: 400;
+    }
+    input[type="number"],
+    input[type="text"] {
+      border: 1px solid #000;
+      background-color: #fff;
+      color: #000;
+    }
+    input[type="number"]:focus,
+    input[type="text"]:focus {
+      border: 2px solid #000;
+    }
+    .button,
+    button {
+      background-color: #000;
+      color: #fff;
+      border: 2px solid #000;
+      font-weight: 600;
+    }
+    .button:hover,
+    button:hover {
+      background-color: #333;
+      border-color: #333;
+      color: #fff;
+    }
+    .monthly-inputs {
+      background-color: #f8f8f8;
+      padding: 1rem;
+      border: 1px solid #ddd;
+      margin-bottom: 1rem;
+    }
+    .result-box {
+      border: 2px solid #000;
+      padding: 2rem;
+      margin: 2rem 0;
+      background-color: #fafafa;
+    }
+    .result-value {
+      font-size: 3rem;
+      font-weight: 600;
+      color: #000;
+      margin: 1rem 0;
+    }
+    .result-label {
+      font-size: 1.2rem;
+      color: #666;
+      margin-bottom: 0.5rem;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      margin-top: 1rem;
+    }
+    th {
+      background-color: #000;
+      color: #fff;
+      padding: 0.8rem;
+      text-align: left;
+      font-weight: 600;
+    }
+    td {
+      border: 1px solid #ddd;
+      padding: 0.8rem;
+    }
+    tr:nth-child(even) {
+      background-color: #f8f8f8;
+    }
+    .help-text {
+      font-size: 0.9rem;
+      color: #666;
+      font-style: italic;
+      margin-top: 0.3rem;
+    }
+    .footer {
+      margin-top: 4rem;
+      padding-top: 2rem;
+      border-top: 1px solid #ddd;
+      text-align: center;
+      color: #666;
+      font-size: 0.9rem;
+    }
+    /* Tooltip styles */
+    .info-icon {
+      display: inline-block;
+      width: 18px;
+      height: 18px;
+      line-height: 18px;
+      text-align: center;
+      border-radius: 50%;
+      background-color: #000;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      margin-left: 5px;
+      cursor: help;
+      position: relative;
+    }
+    .info-icon:hover .tooltip-text {
+      visibility: visible;
+      opacity: 1;
+    }
+    .tooltip-text {
+      visibility: hidden;
+      width: 280px;
+      background-color: #000;
+      color: #fff;
+      text-align: left;
+      border-radius: 6px;
+      padding: 10px;
+      position: absolute;
+      z-index: 1000;
+      bottom: 125%;
+      left: 50%;
+      margin-left: -140px;
+      opacity: 0;
+      transition: opacity 0.3s;
+      font-size: 0.85rem;
+      line-height: 1.4;
+      font-weight: 400;
+    }
+    .tooltip-text::after {
+      content: "";
+      position: absolute;
+      top: 100%;
+      left: 50%;
+      margin-left: -5px;
+      border-width: 5px;
+      border-style: solid;
+      border-color: #000 transparent transparent transparent;
+    }
+    .tooltip-text strong {
+      color: #fff;
+      font-weight: 600;
+    }
+    .epw-upload-section {
+      background-color: #f0f0f0;
+      padding: 1.5rem;
+      border: 2px dashed #000;
+      margin-bottom: 2rem;
+      text-align: center;
+    }
+    .epw-loaded {
+      background-color: #e8f5e9;
+      border-color: #2e7d32;
+    }
+    /* Responsive navigation for mobile */
+    @media (max-width: 750px) {
+      .app-header .container {
+        flex-direction: column;
+        text-align: center;
+      }
+      .app-title {
+        font-size: 1.6rem;
+        margin-bottom: 1rem;
+      }
+      .nav-buttons {
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+      .nav-button {
+        font-size: 1rem;
+        padding: 0.4rem 1rem;
+      }
+    }
+  </style>
+  
+  {% block extra_css %}{% endblock %}
+</head>
+<body>
+  <!-- App Header with Navigation -->
+  <header class="app-header">
+    <div class="container">
+      <h1 class="app-title">Building Energy Use Estimate</h1>
+          <nav class="nav-buttons">
+            <a href="/method" class="nav-button {% if active_page == 'method' %}active{% endif %}">Method</a>
+            <a href="/hourly" class="nav-button {% if active_page == 'hourly' %}active{% endif %}">Hourly</a>
+            <a href="/monthly" class="nav-button {% if active_page == 'monthly' %}active{% endif %}">Monthly</a>
+            <a href="/results" class="nav-button {% if active_page == 'results' %}active{% endif %}">Results</a>
+            <a href="/plots" class="nav-button {% if active_page == 'plots' %}active{% endif %}">Plots</a>
+          </nav>
+    </div>
+  </header>
+  
+  <!-- Main Content -->
+  <div class="container">
+    {% block content %}{% endblock %}
+    
+    <div class="footer">
+      <p>Based on ISO 13790 quasi-steady-state heat balance method</p>
+    </div>
+  </div>
+  
+  {% block extra_js %}{% endblock %}
+</body>
+</html>
+

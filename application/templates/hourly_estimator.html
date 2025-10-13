@@ -1,0 +1,728 @@
+{% extends "base.html" %}
+
+{% block title %}Hourly Estimator - Building Energy Use Estimate{% endblock %}
+
+{% block content %}
+
+<style>
+.vertical-accordion {
+  max-width: 1200px;
+  margin: 0 auto;
+}
+
+.accordion-section {
+  margin-bottom: 1rem;
+  border: 2px solid #333;
+  border-radius: 4px;
+  overflow: hidden;
+  transition: all 0.3s ease;
+}
+
+.accordion-header {
+  background: #f5f5f5;
+  padding: 1.5rem 2rem;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  user-select: none;
+  transition: background 0.2s;
+}
+
+.accordion-header:hover {
+  background: #e8e8e8;
+}
+
+.accordion-header.active {
+  background: #333;
+  color: white;
+}
+
+.accordion-title {
+  font-size: 1.3rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+}
+
+.accordion-icon {
+  font-size: 1.5rem;
+  transition: transform 0.3s;
+}
+
+.accordion-header.active .accordion-icon {
+  transform: rotate(180deg);
+}
+
+.accordion-content {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.4s ease;
+}
+
+.accordion-content.expanded {
+  max-height: 5000px;
+  overflow-y: auto;
+}
+
+.accordion-content-inner {
+  padding: 2rem;
+}
+
+/* Section-specific colors */
+.section-1 .accordion-header { background: #fff3e0; }
+.section-1 .accordion-header.active { background: #FF9800; color: white; }
+
+.section-2 .accordion-header { background: #e3f2fd; }
+.section-2 .accordion-header.active { background: #2196F3; color: white; }
+
+.section-3 .accordion-header { background: #e8f5e9; }
+.section-3 .accordion-header.active { background: #4CAF50; color: white; }
+
+/* Status badges */
+.status-badge {
+  padding: 0.3rem 0.8rem;
+  border-radius: 3px;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.status-complete {
+  background: #4CAF50;
+  color: white;
+}
+
+.status-pending {
+  background: #FFC107;
+  color: #000;
+}
+
+.status-disabled {
+  background: #ccc;
+  color: #666;
+}
+</style>
+
+<div class="page-header">
+  <h2>Hourly Energy Estimator</h2>
+  <p style="font-size: 1rem; color: #666;">Three-step workflow: Upload EPW → Calculate → View Results</p>
+</div>
+
+<div class="vertical-accordion">
+  
+  <!-- Section 1: EPW Upload -->
+  <div class="accordion-section section-1" id="section-epw">
+    <div class="accordion-header {% if not results %}active{% endif %}" onclick="toggleSection('section-epw')">
+      <div class="accordion-title">
+        <span>📁</span>
+        <span>Step 1: Climate Data Upload</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 1rem;">
+        {% if defaults.get('epw_loaded') %}
+        <span class="status-badge status-complete">✓ EPW Loaded</span>
+        {% else %}
+        <span class="status-badge status-pending">⚠ Required</span>
+        {% endif %}
+        <span class="accordion-icon">▼</span>
+      </div>
+    </div>
+    <div class="accordion-content {% if not results %}expanded{% endif %}">
+      <div class="accordion-content-inner">
+
+<!-- EPW Upload Section (content) -->
+<div class="epw-upload-section {% if defaults.get('epw_loaded') %}epw-loaded{% endif %}" style="margin-bottom: 3rem;">
+  <h5>📁 Climate Data (Required)</h5>
+  {% if defaults.get('epw_loaded') %}
+    <div style="background-color: #e8f5e9; padding: 1.5rem; border-left: 4px solid #4CAF50;">
+      <p style="margin: 0;"><strong>✓ EPW File Loaded:</strong> {{ defaults.epw_filename }}</p>
+      <p style="margin: 0.5rem 0 0 0;"><strong>Location:</strong> {{ defaults.epw_location }}</p>
+      <p style="font-size: 0.9rem; color: #2e7d32; margin: 0.5rem 0 0 0;">Using 8,760 hours of climate data for detailed calculation</p>
+      <form action="/upload_epw" method="POST" enctype="multipart/form-data" style="margin-top: 1rem;">
+        <input type="file" name="epw_file" accept=".epw" required>
+        <button type="submit" class="button">Upload Different EPW File</button>
+      </form>
+    </div>
+  {% else %}
+    <div style="background-color: #fff3e0; padding: 1.5rem; border-left: 4px solid #FF9800;">
+      <p style="margin: 0 0 1rem 0;"><strong>⚠ EPW File Required</strong></p>
+      <p style="margin: 0 0 1rem 0;">Upload an EPW (EnergyPlus Weather) file to use the hourly calculator. EPW files contain 8,760 hours of climate data (temperature, solar radiation, etc.).</p>
+      <form action="/upload_epw" method="POST" enctype="multipart/form-data">
+        <input type="file" name="epw_file" accept=".epw" required style="margin-bottom: 1rem;">
+        <button type="submit" class="button button-primary">Upload EPW File</button>
+      </form>
+      <p style="font-size: 0.9rem; color: #666; margin-top: 1rem;">
+        Need an EPW file? Download free files from <a href="https://climate.onebuilding.org/" target="_blank">climate.onebuilding.org</a> or <a href="https://energyplus.net/weather" target="_blank">energyplus.net/weather</a>
+      </p>
+    </div>
+  {% endif %}
+      
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 2: Calculator -->
+  <div class="accordion-section section-2" id="section-calculator">
+    <div class="accordion-header {% if defaults.get('epw_loaded') and not results %}active{% endif %}" onclick="toggleSection('section-calculator')">
+      <div class="accordion-title">
+        <span>🏢</span>
+        <span>Step 2: Building Parameters</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 1rem;">
+        {% if defaults.get('epw_loaded') %}
+        <span class="status-badge status-pending">⏵ Ready to Fill</span>
+        {% else %}
+        <span class="status-badge status-disabled">⊗ EPW Required</span>
+        {% endif %}
+        <span class="accordion-icon">▼</span>
+      </div>
+    </div>
+    <div class="accordion-content {% if defaults.get('epw_loaded') and not results %}expanded{% endif %}">
+      <div class="accordion-content-inner">
+
+<form action="/calculate_hourly" method="POST">
+  
+  <!-- Building Envelope Section -->
+  <div class="section-header">Building Envelope</div>
+  
+  <div class="row">
+    <div class="six columns">
+      <label for="floor_area">
+        Conditioned Floor Area (m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 80-300 m²<br>Total heated/cooled floor area of the building</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" name="floor_area" id="floor_area" value="{{ defaults.floor_area }}" required>
+    </div>
+    <div class="six columns">
+      <label for="opaque_area">
+        Opaque Envelope Area (m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 200-800 m²<br>Total area of walls + roof (excluding windows)</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" name="opaque_area" id="opaque_area" value="{{ defaults.opaque_area }}" required>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="six columns">
+      <label for="window_area">
+        Window Area (m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 15-60 m²<br>Total glazed area. Typical 10-30% of floor area</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" name="window_area" id="window_area" value="{{ defaults.window_area }}" required>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="six columns">
+      <label for="u_value_opaque">
+        U-Value Opaque (W/m²K)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.2-1.5 W/m²K<br>Heat transfer coefficient for walls/roof. Lower = better insulation. New buildings: 0.2-0.4, Old buildings: 0.8-1.5</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" name="u_value_opaque" id="u_value_opaque" value="{{ defaults.u_value_opaque }}" required>
+    </div>
+    <div class="six columns">
+      <label for="u_value_window">
+        U-Value Windows (W/m²K)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 1.0-3.0 W/m²K<br>Heat transfer coefficient for windows. Triple glazed: 0.8-1.2, Double: 1.5-2.5, Single: 4.5-6.0</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" name="u_value_window" id="u_value_window" value="{{ defaults.u_value_window }}" required>
+    </div>
+  </div>
+
+  <!-- Ventilation Section -->
+  <div class="section-header">Ventilation</div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="outdoor_air_flow">
+        Outdoor Air Flow (m³/h/m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.3-1.2 m³/h/m²<br>Mechanical ventilation rate per floor area. Residential: 0.3-0.7, Office: 0.8-1.2</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" name="outdoor_air_flow" id="outdoor_air_flow" value="{{ defaults.outdoor_air_flow }}" required>
+    </div>
+    <div class="four columns">
+      <label for="infiltration">
+        Infiltration (m³/h/m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.05-0.3 m³/h/m²<br>Uncontrolled air leakage. Tight construction: 0.05-0.1, Average: 0.1-0.2, Leaky: 0.2-0.4</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" name="infiltration" id="infiltration" value="{{ defaults.infiltration }}" required>
+    </div>
+    <div class="four columns">
+      <label for="heat_recovery">
+        Heat Recovery Efficiency (0-1)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0-0.9<br>Efficiency of heat recovery ventilation system. None: 0, Poor: 0.3-0.5, Good: 0.6-0.75, Excellent: 0.8-0.9</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" min="0" max="1" name="heat_recovery" id="heat_recovery" value="{{ defaults.heat_recovery }}" required>
+    </div>
+  </div>
+
+  <!-- Solar Gains Section -->
+  <div class="section-header">Solar Gains</div>
+  
+  <div class="row">
+    <div class="six columns">
+      <label for="g_value">
+        G-Value (Solar Heat Gain Coefficient)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.3-0.7<br>Fraction of solar radiation transmitted through glass. Clear glass: 0.65-0.75, Low-E: 0.4-0.6, Solar control: 0.25-0.4</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" min="0" max="1" name="g_value" id="g_value" value="{{ defaults.g_value }}" required>
+    </div>
+    <div class="six columns">
+      <label for="shading_factor">
+        Shading Factor (0-1)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.5-1.0<br>Reduction due to external shading (trees, overhangs). No shading: 1.0, Light: 0.7-0.9, Moderate: 0.5-0.7, Heavy: 0.3-0.5</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" min="0" max="1" name="shading_factor" id="shading_factor" value="{{ defaults.shading_factor }}" required>
+    </div>
+  </div>
+
+  <!-- Climate & Setpoints Section -->
+  <div class="section-header">Climate & Setpoints</div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="heating_setpoint">
+        Heating Setpoint (°C)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 18-22°C<br>Desired indoor temperature during heating season. Residential: 20-21°C, Office: 20-22°C</span>
+        </span>
+      </label>
+      <input type="number" step="0.1" name="heating_setpoint" id="heating_setpoint" value="{{ defaults.heating_setpoint }}" required>
+    </div>
+    <div class="four columns">
+      <label for="cooling_setpoint">
+        Cooling Setpoint (°C)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 24-26°C<br>Desired indoor temperature during cooling season. Residential: 24-26°C, Office: 24-25°C</span>
+        </span>
+      </label>
+      <input type="number" step="0.1" name="cooling_setpoint" id="cooling_setpoint" value="{{ defaults.cooling_setpoint }}" required>
+    </div>
+    <div class="four columns">
+      <label for="time_constant">
+        Building Time Constant (hours)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 50-250 hours<br>Indicates thermal mass/inertia. Light: 50-100h, Medium: 100-200h, Heavy: 200-400h</span>
+        </span>
+      </label>
+      <input type="number" step="0.1" name="time_constant" id="time_constant" value="{{ defaults.time_constant }}" required>
+    </div>
+  </div>
+
+  <!-- Internal Gains & Energy Uses -->
+  <div class="section-header">Internal Heat Gains & Energy Uses</div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="people_heat_gain">
+        People Heat Gain (W)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 80-120 W/person<br>Average heat output per person. Sedentary: 80-100W, Light activity: 100-130W</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="people_heat_gain" id="people_heat_gain" value="{{ defaults.people_heat_gain }}" required>
+    </div>
+    <div class="four columns">
+      <label for="people_hours">
+        People Hours (h/month)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 1000-5000 h/month<br>Total occupancy hours per month. Will be averaged to hourly for calculation</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="people_hours" id="people_hours" value="{{ defaults.people_hours }}" required>
+    </div>
+  </div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="lighting_power">
+        Lighting Power (W)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 30-100 W<br>Average lighting power (generates electricity use AND heat gain)</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="lighting_power" id="lighting_power" value="{{ defaults.lighting_power }}" required>
+    </div>
+    <div class="four columns">
+      <label for="lighting_hours">
+        Lighting Hours (h/month)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 1000-4000 h/month<br>Hours lights are on per month. Will be averaged to hourly</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="lighting_hours" id="lighting_hours" value="{{ defaults.lighting_hours }}" required>
+    </div>
+  </div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="equipment_power">
+        Equipment/Plug Load Power (W)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 100-300 W<br>Average power from appliances/equipment</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="equipment_power" id="equipment_power" value="{{ defaults.equipment_power }}" required>
+    </div>
+    <div class="four columns">
+      <label for="equipment_hours">
+        Equipment Hours (h/month)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 3000-8760 h/month<br>Hours equipment operates. Will be averaged to hourly</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="equipment_hours" id="equipment_hours" value="{{ defaults.equipment_hours }}" required>
+    </div>
+  </div>
+
+  <!-- Domestic Hot Water -->
+  <div class="section-header">Domestic Hot Water (DHW)</div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="daily_water_usage">
+        Daily Hot Water Usage (L/day)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 30-80 L/person/day<br>Residential average: 40-60 L/person/day. Total for whole building</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="daily_water_usage" id="daily_water_usage" value="{{ defaults.daily_water_usage }}" required>
+    </div>
+    <div class="four columns">
+      <label for="dhw_setpoint">
+        DHW Setpoint Temperature (°C)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 55-65°C<br>Hot water storage temperature. 60°C is standard for legionella prevention</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="dhw_setpoint" id="dhw_setpoint" value="{{ defaults.dhw_setpoint }}" required>
+    </div>
+    <div class="four columns">
+      <label for="storage_tank_volume">
+        Storage Tank Volume (L)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 100-500 L<br>Size of hot water storage tank</span>
+        </span>
+      </label>
+      <input type="number" step="10" name="storage_tank_volume" id="storage_tank_volume" value="{{ defaults.storage_tank_volume }}" required>
+    </div>
+  </div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="tank_standby_loss">
+        Tank Standby Loss (kWh/day)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.5-3 kWh/day<br>Heat loss from storage tank when not drawing water</span>
+        </span>
+      </label>
+      <input type="number" step="0.1" name="tank_standby_loss" id="tank_standby_loss" value="{{ defaults.tank_standby_loss }}" required>
+    </div>
+    <div class="four columns">
+      <label for="distribution_efficiency">
+        Distribution Efficiency (0-1)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.7-0.95<br>Efficiency of pipe distribution system</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" min="0.1" max="1" name="distribution_efficiency" id="distribution_efficiency" value="{{ defaults.distribution_efficiency }}" required>
+    </div>
+  </div>
+
+  <!-- Monthly Form Factors & Cold Water Temps -->
+  <div class="section-header">Additional Monthly Parameters</div>
+  <p style="font-size: 0.9rem; color: #666; margin-bottom: 1rem;">
+    These monthly values will be automatically disaggregated to hourly for the calculation
+  </p>
+  
+  <div class="row">
+    <div class="twelve columns">
+      <label>Form Factors (12 monthly values, 0-1)</label>
+      <p style="font-size: 0.9rem; color: #666;">Accounts for window orientation and tilt. South-facing vertical: ~0.7-0.8, Horizontal: ~0.6</p>
+      <div style="display: grid; grid-template-columns: repeat(12, 1fr); gap: 0.5rem;">
+        {% set months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
+        {% for i in range(12) %}
+        <div>
+          <label style="font-size: 0.8rem;">{{ months[i] }}</label>
+          <input type="number" step="0.01" min="0" max="1" name="form_factor_{{ i }}" value="{{ defaults.form_factors[i] }}" required style="width: 100%;">
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <div class="row" style="margin-top: 1rem;">
+    <div class="twelve columns">
+      <label>Cold Water Temperatures (12 monthly values, °C)</label>
+      <p style="font-size: 0.9rem; color: #666;">Incoming cold water temperature, typically 2-5°C colder than outdoor air</p>
+      <div style="display: grid; grid-template-columns: repeat(12, 1fr); gap: 0.5rem;">
+        {% for i in range(12) %}
+        <div>
+          <label style="font-size: 0.8rem;">{{ months[i] }}</label>
+          <input type="number" step="0.1" name="cold_water_{{ i }}" value="{{ defaults.cold_water_temps[i] }}" required style="width: 100%;">
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+
+  <!-- Submit Button -->
+  <div class="row" style="margin-top: 3rem;">
+    <div class="twelve columns">
+      <button type="submit" class="button button-primary" style="width: 100%;">Calculate Energy Use (Hourly Mode - 8,760 timesteps)</button>
+    </div>
+  </div>
+  
+</form>
+
+      </div>
+    </div>
+  </div>
+
+  <!-- Section 3: Results -->
+  <div class="accordion-section section-3" id="section-results">
+    <div class="accordion-header {% if results %}active{% endif %}" onclick="toggleSection('section-results')">
+      <div class="accordion-title">
+        <span>📊</span>
+        <span>Step 3: Calculation Results</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 1rem;">
+        {% if results %}
+        <span class="status-badge status-complete">✓ Complete</span>
+        {% else %}
+        <span class="status-badge status-disabled">⊗ Calculate First</span>
+        {% endif %}
+        <span class="accordion-icon">▼</span>
+      </div>
+    </div>
+    <div class="accordion-content {% if results %}expanded{% endif %}">
+      <div class="accordion-content-inner">
+
+{% if results %}
+  <h3>Calculation Results</h3>
+  <p style="color: #666; margin-bottom: 2rem;">Annual energy summary and detailed breakdowns</p>
+
+  <!-- Calculation Mode Indicator -->
+  <div style="background-color: #e8f5e9; border-left: 4px solid #4CAF50; padding: 1rem; margin-bottom: 2rem;">
+    <p style="margin: 0; color: #2e7d32; font-weight: 600;">
+      ✓ Hourly Calculation Mode (8,760 hourly timesteps)
+      {% if results.epw_location %}
+      <br><span style="font-weight: normal;">EPW Climate Data: {{ results.epw_location }}</span>
+      {% endif %}
+    </p>
+  </div>
+
+  <!-- Comprehensive Energy Summary -->
+  <div class="result-box">
+    <h4 style="text-align: center; margin-bottom: 2rem;">Annual Energy Summary</h4>
+    <div class="row">
+      <div class="six columns">
+        <div class="result-label">Total Building Energy</div>
+        <div class="result-value">{{ results.summary.total_energy_kwh }}</div>
+        <div class="result-label">kWh/year</div>
+      </div>
+      <div class="six columns">
+        <div class="result-label">Specific Energy Use</div>
+        <div class="result-value">{{ results.summary.specific_energy_kwh_m2 }}</div>
+        <div class="result-label">kWh/m²/year</div>
+      </div>
+    </div>
+    
+    <!-- Energy Breakdown by Category -->
+    <div style="margin-top: 2rem;">
+      <table style="margin: 0;">
+        <thead>
+          <tr>
+            <th>Energy Use Category</th>
+            <th>Annual Energy (kWh)</th>
+            <th>Percentage</th>
+            <th>Type</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Heating</strong></td>
+            <td>{{ results.summary.heating_energy_kwh }}</td>
+            <td>{{ "%.1f"|format(results.summary.breakdown_pct.heating) }}%</td>
+            <td>Thermal</td>
+          </tr>
+          <tr>
+            <td><strong>Cooling</strong></td>
+            <td>{{ results.summary.cooling_energy_kwh }}</td>
+            <td>{{ "%.1f"|format(results.summary.breakdown_pct.cooling) }}%</td>
+            <td>Thermal</td>
+          </tr>
+          <tr>
+            <td><strong>Hot Water</strong></td>
+            <td>{{ results.summary.dhw_energy_kwh }}</td>
+            <td>{{ "%.1f"|format(results.summary.breakdown_pct.dhw) }}%</td>
+            <td>Thermal</td>
+          </tr>
+          <tr>
+            <td><strong>Lighting</strong></td>
+            <td>{{ results.summary.lighting_energy_kwh }}</td>
+            <td>{{ "%.1f"|format(results.summary.breakdown_pct.lighting) }}%</td>
+            <td>Electric</td>
+          </tr>
+          <tr>
+            <td><strong>Plug Loads</strong></td>
+            <td>{{ results.summary.equipment_energy_kwh }}</td>
+            <td>{{ "%.1f"|format(results.summary.breakdown_pct.equipment) }}%</td>
+            <td>Electric</td>
+          </tr>
+          <tr style="border-top: 3px solid #000; background-color: #f0f0f0;">
+            <td><strong>TOTAL</strong></td>
+            <td><strong>{{ results.summary.total_energy_kwh }}</strong></td>
+            <td><strong>100%</strong></td>
+            <td>-</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    
+    <!-- Thermal vs Electric Breakdown -->
+    <div style="margin-top: 2rem;">
+      <div class="row">
+        <div class="six columns">
+          <p><strong>Total Thermal Energy:</strong> {{ results.summary.total_thermal_kwh }} kWh</p>
+          <p style="font-size: 0.9rem; color: #666;">(Heating + Cooling + Hot Water)</p>
+        </div>
+        <div class="six columns">
+          <p><strong>Total Electric Energy:</strong> {{ results.summary.total_electric_kwh }} kWh</p>
+          <p style="font-size: 0.9rem; color: #666;">(Lighting + Plug Loads)</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Monthly Breakdown -->
+  <div class="section-header">Monthly Energy Breakdown</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Month</th>
+        <th>Heating<br>(kWh)</th>
+        <th>Cooling<br>(kWh)</th>
+        <th>Hot Water<br>(kWh)</th>
+        <th>Lighting<br>(kWh)</th>
+        <th>Equipment<br>(kWh)</th>
+        <th>Total<br>(kWh)</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% set month_names = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'] %}
+      {% for month_data in results.summary.monthly_summary %}
+      <tr>
+        <td>{{ month_names[month_data.month - 1] }}</td>
+        <td>{{ "%.1f"|format(month_data.heating) }}</td>
+        <td>{{ "%.1f"|format(month_data.cooling) }}</td>
+        <td>{{ "%.1f"|format(month_data.dhw) }}</td>
+        <td>{{ "%.1f"|format(month_data.lighting) }}</td>
+        <td>{{ "%.1f"|format(month_data.equipment) }}</td>
+        <td><strong>{{ "%.1f"|format(month_data.total) }}</strong></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <!-- Hourly Data Export -->
+  <div class="section-header">Download Results</div>
+  <p>Download complete calculation results (8,760 hours) and input parameters:</p>
+
+  <div class="row">
+    <div class="six columns">
+      <a href="/download/results_csv" class="button button-primary" style="width: 100%; display: block; text-align: center; text-decoration: none;">⬇ Complete Results (CSV)</a>
+      <p style="font-size: 0.85rem; color: #666; margin-top: 0.5rem;">8,760 rows × all energy categories</p>
+    </div>
+    <div class="six columns">
+      <a href="/download/inputs_txt" class="button" style="width: 100%; display: block; text-align: center; text-decoration: none;">⬇ Input Parameters (TXT)</a>
+      <p style="font-size: 0.85rem; color: #666; margin-top: 0.5rem;">All building & calculation inputs</p>
+    </div>
+  </div>
+
+  <!-- Actions -->
+  <div class="row" style="margin-top: 3rem;">
+    <div class="six columns">
+      <button onclick="window.scrollTo({top: 0, behavior: 'smooth'});" class="button" style="width: 100%;">↑ Back to Top</button>
+    </div>
+    <div class="six columns">
+      <button onclick="window.print()" class="button" style="width: 100%;">🖨 Print Results</button>
+    </div>
+  </div>
+
+{% else %}
+      <div style="text-align: center; padding: 4rem 2rem; color: #999;">
+        <h3>No Results Yet</h3>
+        <p>Upload an EPW file and complete the calculator form to see results here.</p>
+      </div>
+{% endif %}
+
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// Vertical accordion functionality
+function toggleSection(sectionId) {
+  const section = document.getElementById(sectionId);
+  const header = section.querySelector('.accordion-header');
+  const content = section.querySelector('.accordion-content');
+  
+  // Toggle this section
+  const isExpanded = content.classList.contains('expanded');
+  
+  if (isExpanded) {
+    content.classList.remove('expanded');
+    header.classList.remove('active');
+  } else {
+    content.classList.add('expanded');
+    header.classList.add('active');
+    
+    // Smooth scroll to section
+    setTimeout(() => {
+      section.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 100);
+  }
+}
+
+// Auto-expand appropriate section on load
+window.addEventListener('load', function() {
+  {% if results %}
+  // Open results if we have them
+  const resultsSection = document.getElementById('section-results');
+  resultsSection.querySelector('.accordion-content').classList.add('expanded');
+  resultsSection.querySelector('.accordion-header').classList.add('active');
+  setTimeout(() => {
+    resultsSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 300);
+  {% endif %}
+});
+
+// Downloads now handled server-side via Flask routes
+// No JavaScript needed!
+</script>
+
+{% endblock %}
+

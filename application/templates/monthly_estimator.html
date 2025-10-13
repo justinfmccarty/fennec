@@ -1,0 +1,334 @@
+{% extends "base.html" %}
+
+{% block title %}Monthly Estimator - Building Energy Use Estimate{% endblock %}
+
+{% block content %}
+
+<div class="page-header">
+  <h2>Monthly Energy Estimator</h2>
+  <p style="font-size: 1rem; color: #666;">Manual monthly climate data input (12 timesteps)</p>
+</div>
+
+<form action="/calculate_monthly" method="POST">
+  
+  <!-- Building Envelope Section -->
+  <div class="section-header">Building Envelope</div>
+  
+  <div class="row">
+    <div class="six columns">
+      <label for="floor_area">
+        Conditioned Floor Area (m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 80-300 m²<br>Total heated/cooled floor area of the building. This is used to calculate specific heating demand (kWh/m²).</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" name="floor_area" id="floor_area" value="{{ defaults.floor_area }}" required>
+    </div>
+    <div class="six columns">
+      <label for="opaque_area">
+        Opaque Envelope Area (m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 300-600 m²<br>Total area of walls, roof, and floor in contact with outside or unheated spaces. Does not include windows.</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" name="opaque_area" id="opaque_area" value="{{ defaults.opaque_area }}" required>
+    </div>
+  </div>
+  
+  <div class="row">
+    <div class="six columns">
+      <label for="window_area">
+        Window Area (m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 15-50 m²<br>Total area of all windows and glazed doors. Usually 10-25% of floor area.</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" name="window_area" id="window_area" value="{{ defaults.window_area }}" required>
+    </div>
+    <div class="six columns">
+      <label for="u_value_opaque">
+        U-Value Opaque Surfaces (W/m²K)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.2-1.5 W/m²K<br>Heat transfer coefficient of walls/roof. Lower is better. New buildings: 0.2-0.4, Older buildings: 0.8-1.5</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" name="u_value_opaque" id="u_value_opaque" value="{{ defaults.u_value_opaque }}" required>
+    </div>
+  </div>
+  
+  <div class="row">
+    <div class="six columns">
+      <label for="u_value_window">
+        U-Value Windows (W/m²K)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.8-3.0 W/m²K<br>Heat transfer coefficient of windows. Triple glazing: 0.8-1.2, Double glazing: 1.2-2.0, Single glazing: 5.0+</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" name="u_value_window" id="u_value_window" value="{{ defaults.u_value_window }}" required>
+    </div>
+  </div>
+  
+  <!-- Ventilation Section -->
+  <div class="section-header">Ventilation</div>
+  
+  <div class="row">
+    <div class="six columns">
+      <label for="outdoor_air_flow">
+        Outdoor Air Flow (m³/h per m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.3-1.2 m³/h/m²<br>Mechanical ventilation rate per floor area. Residential: 0.3-0.5, Office: 0.7-1.2</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" name="outdoor_air_flow" id="outdoor_air_flow" value="{{ defaults.outdoor_air_flow }}" required>
+    </div>
+    <div class="six columns">
+      <label for="infiltration">
+        Infiltration (m³/h per m²)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.05-0.3 m³/h/m²<br>Uncontrolled air leakage through cracks and gaps. Tight buildings: 0.05-0.1, Leaky buildings: 0.2-0.4</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" name="infiltration" id="infiltration" value="{{ defaults.infiltration }}" required>
+    </div>
+  </div>
+  
+  <div class="row">
+    <div class="six columns">
+      <label for="heat_recovery">
+        Heat Recovery Efficiency (0-1)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0-0.85<br>Efficiency of heat recovery ventilation. 0 = no recovery, 0.7-0.85 = high efficiency HRV, 1 = perfect recovery</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" min="0" max="1" name="heat_recovery" id="heat_recovery" value="{{ defaults.heat_recovery }}" required>
+    </div>
+  </div>
+  
+  <!-- Solar Gains Section -->
+  <div class="section-header">Solar Parameters</div>
+  
+  <div class="row">
+    <div class="six columns">
+      <label for="g_value">
+        G-Value of Glazing (0-1)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.4-0.7<br>Solar heat gain coefficient (SHGC). Fraction of solar radiation transmitted through glass. Clear double glazing: ~0.6, Low-E coated: 0.4-0.5</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" min="0" max="1" name="g_value" id="g_value" value="{{ defaults.g_value }}" required>
+    </div>
+    <div class="six columns">
+      <label for="shading_factor">
+        Shading Factor (0-1)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.5-1.0<br>Reduction due to external shading (overhangs, trees, etc.). 1 = no shading, 0.7 = partial shading, 0.5 = significant shading</span>
+        </span>
+      </label>
+      <input type="number" step="0.001" min="0" max="1" name="shading_factor" id="shading_factor" value="{{ defaults.shading_factor }}" required>
+    </div>
+  </div>
+  
+  <!-- Climate Section -->
+  <div class="section-header">Climate & Setpoints</div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="heating_setpoint">
+        Heating Setpoint (°C)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 18-22°C<br>Desired indoor temperature during heating season. Residential: 20-21°C, Office: 20-22°C, Lower values reduce energy demand</span>
+        </span>
+      </label>
+      <input type="number" step="0.1" name="heating_setpoint" id="heating_setpoint" value="{{ defaults.heating_setpoint }}" required>
+    </div>
+    <div class="four columns">
+      <label for="cooling_setpoint">
+        Cooling Setpoint (°C)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 24-26°C<br>Desired indoor temperature during cooling season. Residential: 24-26°C, Office: 24-25°C. Higher values reduce energy demand</span>
+        </span>
+      </label>
+      <input type="number" step="0.1" name="cooling_setpoint" id="cooling_setpoint" value="{{ defaults.cooling_setpoint }}" required>
+    </div>
+    <div class="four columns">
+      <label for="time_constant">
+        Building Time Constant (hours)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 50-250 hours<br>Indicates thermal mass/inertia. Light construction: 50-100h, Medium: 100-200h, Heavy (concrete/masonry): 200-400h</span>
+        </span>
+      </label>
+      <input type="number" step="0.1" name="time_constant" id="time_constant" value="{{ defaults.time_constant }}" required>
+    </div>
+  </div>
+  
+  <!-- Internal Gains & Energy Uses -->
+  <div class="section-header">Internal Heat Gains & Energy Uses</div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="people_heat_gain">
+        People Heat Gain (W)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 80-120 W/person<br>Average heat output per person. Sedentary activity: 80-100W, Light activity: 100-130W. This is internal heat gain only, not energy use.</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="people_heat_gain" id="people_heat_gain" value="{{ defaults.people_heat_gain }}" required>
+    </div>
+    <div class="four columns">
+      <label for="people_hours">
+        People Hours (h/month)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 1000-5000 h/month<br>Total occupancy hours per month. Residential (avg 4 people × 12h): ~1500h, Office (8h/day × 22 days): ~180h per person</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="people_hours" id="people_hours" value="{{ defaults.people_hours }}" required>
+    </div>
+  </div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="lighting_power">
+        Lighting Power (W)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 30-100 W<br>Average lighting power (generates electricity use AND heat gain). LED: 30-50W, Fluorescent: 50-80W, Incandescent: 100-200W</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="lighting_power" id="lighting_power" value="{{ defaults.lighting_power }}" required>
+    </div>
+    <div class="four columns">
+      <label for="lighting_hours">
+        Lighting Hours (h/month)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 1000-4000 h/month<br>Hours lights are on per month. Residential: ~2000-3000h, Office: ~180-220h</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="lighting_hours" id="lighting_hours" value="{{ defaults.lighting_hours }}" required>
+    </div>
+  </div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="equipment_power">
+        Equipment/Plug Load Power (W)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 100-300 W<br>Average power from appliances/equipment (generates electricity use AND heat gain). Residential: 100-200W, Office: 150-300W</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="equipment_power" id="equipment_power" value="{{ defaults.equipment_power }}" required>
+    </div>
+    <div class="four columns">
+      <label for="equipment_hours">
+        Equipment Hours (h/month)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 3000-8760 h/month<br>Hours equipment operates. Continuous (fridge): 720h/month, Intermittent: 2000-4000h</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="equipment_hours" id="equipment_hours" value="{{ defaults.equipment_hours }}" required>
+    </div>
+  </div>
+  
+  <!-- Domestic Hot Water -->
+  <div class="section-header">Domestic Hot Water (DHW)</div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="daily_water_usage">
+        Daily Hot Water Usage (L/day)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 30-80 L/person/day<br>Residential average: 40-60 L/person/day. Office: 5-15 L/person/day. Total for whole building.</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="daily_water_usage" id="daily_water_usage" value="{{ defaults.daily_water_usage }}" required>
+    </div>
+    <div class="four columns">
+      <label for="dhw_setpoint">
+        DHW Setpoint Temperature (°C)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 55-65°C<br>Hot water storage temperature. 60°C is standard for legionella prevention. Higher temps = more energy.</span>
+        </span>
+      </label>
+      <input type="number" step="1" name="dhw_setpoint" id="dhw_setpoint" value="{{ defaults.dhw_setpoint }}" required>
+    </div>
+    <div class="four columns">
+      <label for="storage_tank_volume">
+        Storage Tank Volume (L)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 100-500 L<br>Size of hot water storage tank. Larger tanks have more standby losses but better capacity.</span>
+        </span>
+      </label>
+      <input type="number" step="10" name="storage_tank_volume" id="storage_tank_volume" value="{{ defaults.storage_tank_volume }}" required>
+    </div>
+  </div>
+  
+  <div class="row">
+    <div class="four columns">
+      <label for="tank_standby_loss">
+        Tank Standby Loss (kWh/day)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.5-3 kWh/day<br>Heat loss from storage tank when not drawing water. Well-insulated: 0.5-1.5, Older tanks: 2-3 kWh/day</span>
+        </span>
+      </label>
+      <input type="number" step="0.1" name="tank_standby_loss" id="tank_standby_loss" value="{{ defaults.tank_standby_loss }}" required>
+    </div>
+    <div class="four columns">
+      <label for="distribution_efficiency">
+        Distribution Efficiency (0-1)
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Typical:</strong> 0.7-0.95<br>Efficiency of pipe distribution system. Short, insulated pipes: 0.85-0.95. Long, uninsulated: 0.7-0.8</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" min="0.1" max="1" name="distribution_efficiency" id="distribution_efficiency" value="{{ defaults.distribution_efficiency }}" required>
+    </div>
+  </div>
+  
+  <!-- Monthly Data Section -->
+  <div class="section-header">Monthly Climate Data</div>
+  
+  <div class="monthly-inputs">
+    <table>
+      <thead>
+        <tr>
+          <th>Month</th>
+          <th>Outdoor Temp (°C)</th>
+          <th>Solar Radiation (kWh/m²)</th>
+          <th>Form Factor</th>
+          <th>Cold Water Temp (°C)</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% set months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] %}
+        {% for i in range(12) %}
+        <tr>
+          <td>{{ months[i] }}</td>
+          <td>
+            <input type="number" step="0.1" name="temperature_{{ i }}" value="{{ defaults.temperatures[i] }}" required style="width: 70px;">
+          </td>
+          <td>
+            <input type="number" step="0.1" name="solar_{{ i }}" value="{{ defaults.solar_radiation[i] }}" required style="width: 70px;">
+          </td>
+          <td>
+            <input type="number" step="0.01" min="0" max="1" name="form_factor_{{ i }}" value="{{ defaults.form_factors[i] }}" required style="width: 70px;">
+          </td>
+          <td>
+            <input type="number" step="0.1" name="cold_water_{{ i }}" value="{{ defaults.cold_water_temps[i] }}" required style="width: 70px;">
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    <p class="help-text">
+      Form factor accounts for orientation and tilt of solar collection surfaces. 
+      Cold water temperature affects DHW energy demand (typically 2-5°C colder than outdoor air).
+    </p>
+  </div>
+  
+  <!-- Submit Button -->
+  <div class="row" style="margin-top: 2rem;">
+    <div class="twelve columns">
+      <button type="submit" class="button button-primary" style="width: 100%;">Calculate Energy Use (Monthly Mode)</button>
+    </div>
+  </div>
+  
+</form>
+{% endblock %}
+
