@@ -395,8 +395,90 @@
     </div>
   </div>
 
+  <!-- System Efficiencies -->
+  <div class="section-header">HVAC & DHW Systems</div>
+  <p style="font-size: 0.9rem; color: #666; margin-bottom: 1.5rem;">
+    Define equipment efficiency to convert delivered energy (space heating/cooling demand) to purchased energy (fuel/electricity consumption)
+  </p>
+  
+  <div class="row">
+    <div class="six columns">
+      <label for="heating_system_type">
+        Heating System Type
+        <span class="info-icon">i
+          <span class="tooltip-text">Type of heating system determines fuel and efficiency</span>
+        </span>
+      </label>
+      <select name="heating_system_type" id="heating_system_type" required onchange="updateHeatingEfficiency()">
+        <option value="gas_boiler" {% if defaults.heating_system_type == 'gas_boiler' %}selected{% endif %}>Natural Gas Boiler</option>
+        <option value="oil_boiler" {% if defaults.heating_system_type == 'oil_boiler' %}selected{% endif %}>Oil Boiler</option>
+        <option value="electric_resistance" {% if defaults.heating_system_type == 'electric_resistance' %}selected{% endif %}>Electric Resistance</option>
+        <option value="heat_pump" {% if defaults.heating_system_type == 'heat_pump' %}selected{% endif %}>Air Source Heat Pump</option>
+      </select>
+    </div>
+    <div class="six columns">
+      <label for="heating_efficiency">
+        Heating System Efficiency/COP
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Efficiency (combustion):</strong> Gas: 0.80-0.95, Oil: 0.75-0.90<br><strong>COP (heat pumps):</strong> 2.5-4.0</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" min="0.5" max="5" name="heating_efficiency" id="heating_efficiency" value="{{ defaults.heating_efficiency }}" required>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="six columns">
+      <label for="cooling_system_type">
+        Cooling System Type
+        <span class="info-icon">i
+          <span class="tooltip-text">Type of cooling system and performance</span>
+        </span>
+      </label>
+      <select name="cooling_system_type" id="cooling_system_type" required onchange="updateCoolingEfficiency()">
+        <option value="air_conditioner" {% if defaults.cooling_system_type == 'air_conditioner' %}selected{% endif %}>Air Conditioner</option>
+        <option value="chiller" {% if defaults.cooling_system_type == 'chiller' %}selected{% endif %}>Chiller</option>
+        <option value="heat_pump_cooling" {% if defaults.cooling_system_type == 'heat_pump_cooling' %}selected{% endif %}>Heat Pump (cooling mode)</option>
+      </select>
+    </div>
+    <div class="six columns">
+      <label for="cooling_efficiency">
+        Cooling System COP
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>COP:</strong> AC: 2.3-3.8 (EER 8-13), Chiller: 3-5, Heat Pump: 3-4</span>
+        </span>
+      </label>
+      <input type="number" step="0.1" min="1.5" max="6" name="cooling_efficiency" id="cooling_efficiency" value="{{ defaults.cooling_efficiency }}" required>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="six columns">
+      <label for="dhw_system_type">
+        DHW System Type
+        <span class="info-icon">i
+          <span class="tooltip-text">Hot water heating system type</span>
+        </span>
+      </label>
+      <select name="dhw_system_type" id="dhw_system_type" required onchange="updateDHWEfficiency()">
+        <option value="gas_water_heater" {% if defaults.dhw_system_type == 'gas_water_heater' %}selected{% endif %}>Gas Water Heater</option>
+        <option value="electric_water_heater" {% if defaults.dhw_system_type == 'electric_water_heater' %}selected{% endif %}>Electric Resistance</option>
+        <option value="heat_pump_water_heater" {% if defaults.dhw_system_type == 'heat_pump_water_heater' %}selected{% endif %}>Heat Pump Water Heater</option>
+      </select>
+    </div>
+    <div class="six columns">
+      <label for="dhw_efficiency">
+        DHW System Efficiency/COP
+        <span class="info-icon">i
+          <span class="tooltip-text"><strong>Efficiency:</strong> Gas: 0.60-0.95, Electric: 0.90-0.95<br><strong>COP (HPWH):</strong> 2.5-3.5</span>
+        </span>
+      </label>
+      <input type="number" step="0.01" min="0.5" max="4" name="dhw_efficiency" id="dhw_efficiency" value="{{ defaults.dhw_efficiency }}" required>
+    </div>
+  </div>
+
   <!-- Domestic Hot Water -->
-  <div class="section-header">Domestic Hot Water (DHW)</div>
+  <div class="section-header">Domestic Hot Water Usage</div>
   
   <div class="row">
     <div class="four columns">
@@ -534,12 +616,19 @@
 
   <!-- Comprehensive Energy Summary -->
   <div class="result-box">
-    <h4 style="text-align: center; margin-bottom: 2rem;">Annual Energy Summary</h4>
+    <h4 style="text-align: center; margin-bottom: 1rem;">Annual Purchased Energy Summary</h4>
+    <p style="text-align: center; color: #666; font-size: 0.95rem; margin-bottom: 2rem;">
+      <strong>Purchased Energy</strong> = Energy you pay for (accounts for system efficiency)<br>
+      <strong>Delivered Energy</strong> = Thermal/cooling energy delivered to the space
+    </p>
     <div class="row">
       <div class="six columns">
-        <div class="result-label">Total Building Energy</div>
+        <div class="result-label">Total Purchased Energy</div>
         <div class="result-value">{{ results.summary.total_energy_kwh }}</div>
         <div class="result-label">kWh/year</div>
+        <p style="font-size: 0.85rem; color: #666; margin-top: 0.5rem;">
+          (Delivered: {{ results.summary.total_delivered_kwh }} kWh/year)
+        </p>
       </div>
       <div class="six columns">
         <div class="result-label">Specific Energy Use</div>
@@ -553,65 +642,142 @@
       <table style="margin: 0;">
         <thead>
           <tr>
-            <th>Energy Use Category</th>
-            <th>Annual Energy (kWh)</th>
-            <th>Percentage</th>
-            <th>Type</th>
+            <th>Category</th>
+            <th>Purchased (kWh)</th>
+            <th>Delivered (kWh)</th>
+            <th>Efficiency/COP</th>
+            <th>%</th>
           </tr>
         </thead>
         <tbody>
           <tr>
             <td><strong>Heating</strong></td>
             <td>{{ results.summary.heating_energy_kwh }}</td>
+            <td>{{ results.summary.heating_delivered_kwh }}</td>
+            <td>{{ "%.2f"|format(results.summary.heating_efficiency) }}</td>
             <td>{{ "%.1f"|format(results.summary.breakdown_pct.heating) }}%</td>
-            <td>Thermal</td>
           </tr>
           <tr>
             <td><strong>Cooling</strong></td>
             <td>{{ results.summary.cooling_energy_kwh }}</td>
+            <td>{{ results.summary.cooling_delivered_kwh }}</td>
+            <td>{{ "%.2f"|format(results.summary.cooling_efficiency) }} COP</td>
             <td>{{ "%.1f"|format(results.summary.breakdown_pct.cooling) }}%</td>
-            <td>Thermal</td>
           </tr>
           <tr>
             <td><strong>Hot Water</strong></td>
             <td>{{ results.summary.dhw_energy_kwh }}</td>
+            <td>{{ results.summary.dhw_delivered_kwh }}</td>
+            <td>{{ "%.2f"|format(results.summary.dhw_efficiency) }}</td>
             <td>{{ "%.1f"|format(results.summary.breakdown_pct.dhw) }}%</td>
-            <td>Thermal</td>
           </tr>
           <tr>
             <td><strong>Lighting</strong></td>
             <td>{{ results.summary.lighting_energy_kwh }}</td>
+            <td>-</td>
+            <td>-</td>
             <td>{{ "%.1f"|format(results.summary.breakdown_pct.lighting) }}%</td>
-            <td>Electric</td>
           </tr>
           <tr>
             <td><strong>Plug Loads</strong></td>
             <td>{{ results.summary.equipment_energy_kwh }}</td>
+            <td>-</td>
+            <td>-</td>
             <td>{{ "%.1f"|format(results.summary.breakdown_pct.equipment) }}%</td>
-            <td>Electric</td>
           </tr>
           <tr style="border-top: 3px solid #000; background-color: #f0f0f0;">
             <td><strong>TOTAL</strong></td>
             <td><strong>{{ results.summary.total_energy_kwh }}</strong></td>
-            <td><strong>100%</strong></td>
+            <td><strong>{{ results.summary.total_delivered_kwh }}</strong></td>
             <td>-</td>
+            <td><strong>100%</strong></td>
           </tr>
         </tbody>
       </table>
+      <p style="font-size: 0.85rem; color: #666; margin-top: 1rem;">
+        <strong>Note:</strong> Purchased energy accounts for system efficiency. 
+        For example, if delivered heating demand is 1,000 kWh and boiler efficiency is 90%, 
+        purchased energy is 1,000 / 0.90 = 1,111 kWh of natural gas.
+      </p>
     </div>
     
-    <!-- Thermal vs Electric Breakdown -->
+    <!-- Fuel Type Breakdown with End Use Detail -->
     <div style="margin-top: 2rem;">
-      <div class="row">
-        <div class="six columns">
-          <p><strong>Total Thermal Energy:</strong> {{ results.summary.total_thermal_kwh }} kWh</p>
-          <p style="font-size: 0.9rem; color: #666;">(Heating + Cooling + Hot Water)</p>
+      <h5>Energy by Fuel Type & End Use</h5>
+      <p style="font-size: 0.9rem; color: #666; margin-bottom: 1rem;">
+        Purchased energy broken down by fuel source and end use (for detailed carbon accounting)
+      </p>
+      
+      {% set fuel_names = {
+        'natural_gas': 'Natural Gas',
+        'oil': 'Oil',
+        'electricity': 'Grid Electricity',
+        'wood_pellets': 'Wood Pellets',
+        'biogas': 'Biogas',
+        'coal': 'Coal',
+        'pv_electricity': 'PV Electricity'
+      } %}
+      
+      {% for fuel_key, fuel_name in fuel_names.items() %}
+        {% set fuel_value = results.summary.fuel_breakdown.get(fuel_key, 0) %}
+        {% if fuel_value > 0.01 %}
+        <div style="margin-bottom: 2rem; border-left: 4px solid #333; padding-left: 1rem;">
+          <h6 style="margin-bottom: 0.5rem;">{{ fuel_name }}: {{ "%.2f"|format(fuel_value) }} kWh/year ({{ "%.1f"|format((fuel_value / results.summary.total_energy_kwh * 100) if results.summary.total_energy_kwh > 0 else 0) }}%)</h6>
+          <table style="margin: 0; font-size: 0.9rem;">
+            <thead>
+              <tr>
+                <th>End Use</th>
+                <th>Energy (kWh)</th>
+                <th>% of Fuel</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% set heating_val = results.summary.heating_energy_kwh if results.summary.heating_fuel == fuel_key else 0 %}
+              {% set cooling_val = results.summary.cooling_energy_kwh if results.summary.cooling_fuel == fuel_key else 0 %}
+              {% set dhw_val = results.summary.dhw_energy_kwh if results.summary.dhw_fuel == fuel_key else 0 %}
+              {% set lighting_val = results.summary.lighting_energy_kwh if fuel_key == 'electricity' else 0 %}
+              {% set equipment_val = results.summary.equipment_energy_kwh if fuel_key == 'electricity' else 0 %}
+              
+              {% if heating_val > 0.01 %}
+              <tr>
+                <td>Heating</td>
+                <td>{{ "%.2f"|format(heating_val) }}</td>
+                <td>{{ "%.1f"|format((heating_val / fuel_value * 100) if fuel_value > 0 else 0) }}%</td>
+              </tr>
+              {% endif %}
+              {% if cooling_val > 0.01 %}
+              <tr>
+                <td>Cooling</td>
+                <td>{{ "%.2f"|format(cooling_val) }}</td>
+                <td>{{ "%.1f"|format((cooling_val / fuel_value * 100) if fuel_value > 0 else 0) }}%</td>
+              </tr>
+              {% endif %}
+              {% if dhw_val > 0.01 %}
+              <tr>
+                <td>Hot Water</td>
+                <td>{{ "%.2f"|format(dhw_val) }}</td>
+                <td>{{ "%.1f"|format((dhw_val / fuel_value * 100) if fuel_value > 0 else 0) }}%</td>
+              </tr>
+              {% endif %}
+              {% if lighting_val > 0.01 %}
+              <tr>
+                <td>Lighting</td>
+                <td>{{ "%.2f"|format(lighting_val) }}</td>
+                <td>{{ "%.1f"|format((lighting_val / fuel_value * 100) if fuel_value > 0 else 0) }}%</td>
+              </tr>
+              {% endif %}
+              {% if equipment_val > 0.01 %}
+              <tr>
+                <td>Equipment</td>
+                <td>{{ "%.2f"|format(equipment_val) }}</td>
+                <td>{{ "%.1f"|format((equipment_val / fuel_value * 100) if fuel_value > 0 else 0) }}%</td>
+              </tr>
+              {% endif %}
+            </tbody>
+          </table>
         </div>
-        <div class="six columns">
-          <p><strong>Total Electric Energy:</strong> {{ results.summary.total_electric_kwh }} kWh</p>
-          <p style="font-size: 0.9rem; color: #666;">(Lighting + Plug Loads)</p>
-        </div>
-      </div>
+        {% endif %}
+      {% endfor %}
     </div>
   </div>
 
@@ -722,6 +888,47 @@ window.addEventListener('load', function() {
 
 // Downloads now handled server-side via Flask routes
 // No JavaScript needed!
+
+// System efficiency preset values
+function updateHeatingEfficiency() {
+  const systemType = document.getElementById('heating_system_type').value;
+  const effInput = document.getElementById('heating_efficiency');
+  
+  const presets = {
+    'gas_boiler': 0.90,
+    'oil_boiler': 0.85,
+    'electric_resistance': 1.0,
+    'heat_pump': 3.0
+  };
+  
+  effInput.value = presets[systemType] || 0.90;
+}
+
+function updateCoolingEfficiency() {
+  const systemType = document.getElementById('cooling_system_type').value;
+  const effInput = document.getElementById('cooling_efficiency');
+  
+  const presets = {
+    'air_conditioner': 3.0,
+    'chiller': 4.0,
+    'heat_pump_cooling': 3.5
+  };
+  
+  effInput.value = presets[systemType] || 3.0;
+}
+
+function updateDHWEfficiency() {
+  const systemType = document.getElementById('dhw_system_type').value;
+  const effInput = document.getElementById('dhw_efficiency');
+  
+  const presets = {
+    'gas_water_heater': 0.85,
+    'electric_water_heater': 0.95,
+    'heat_pump_water_heater': 3.0
+  };
+  
+  effInput.value = presets[systemType] || 0.85;
+}
 </script>
 
 {% endblock %}

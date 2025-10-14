@@ -262,6 +262,20 @@ The server runs on `http://0.0.0.0:5002` by default with debug mode enabled for 
 python -c "from app import app; print('✓ App loads successfully')"
 ```
 
+### Kill Process
+From in application folder:
+```bash
+kill $(cat server.pid) 
+```
+
+OR
+```bash
+lsof -i tcp:5002
+kill <PID>
+```
+
+
+
 ## Deployment
 
 ### Heroku/Railway
