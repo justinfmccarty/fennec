@@ -1,0 +1,31 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fennec"
+version = "0.2.0.dev0"
+description = "Hourly building energy and electricity demand profiles (EN ISO 52016-1 via pyBuildingEnergy) for teaching, pre-design and parametric workflows."
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{ name = "Justin McCarty" }]
+dependencies = [
+    # Calculation engine. Pinned on purpose: FENNEC's adapter depends on its
+    # input format and on internals (profile generator, heat pump bins).
+    "pybuildingenergy==2.3.0",
+    "pydantic>=2.7",
+    "numpy>=2.0",
+    "pandas>=2.2",
+    "holidays>=0.81",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+parquet = ["pyarrow>=15"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["fennec"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: runs a full 8760 h simulation (several seconds)"]
