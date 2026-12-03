@@ -84,17 +84,30 @@ def latent_dedicated_W(project: Project, zone: Zone, h, x_e, p) -> np.ndarray:
     return np.where(h["sched_cooling"].to_numpy() > 0, lat, 0.0)
 
 
+def supply_temperature_C(ah: AllAir, theta_e: np.ndarray) -> np.ndarray:
+    if ah.supply_air_reset is None:
+        return np.full(len(theta_e), ah.supply_air_temperature_C)
+    lo, t_lo, hi, t_hi = ah.supply_air_reset
+    return np.interp(theta_e, [lo, hi], [t_lo, t_hi])
+
+
 def supply_flow(ah: AllAir, area_m2: float, h1, v_oa: np.ndarray):
-    """Fans on, flow fraction and supply flow [m3/h] from the first pass (rooms without supply air)."""
+    """Fans on, night cycling, flow fraction and supply flow [m3/h] from the first pass
+    (rooms without supply air). Night cycling: fans run outside the ventilation
+    schedule only to meet a heating or cooling need; that supply air is not
+    added to the rooms (the first pass already holds them at the setback)."""
     v_d = ah.supply_airflow_m3_h_m2 * area_m2
     q_h, q_c = h1["Q_H_W"].to_numpy(), h1["Q_C_W"].to_numpy()
-    on = np.ones(len(h1), dtype=bool) if ah.fan_operation == "continuous" else (v_oa > 0) | (q_h > 0) | (q_c > 0)
-    full = RHO_CP_WH_M3K * v_d * (h1["theta_air"].to_numpy() - ah.supply_air_temperature_C)
+    scheduled = np.ones(len(h1), dtype=bool) if ah.fan_operation == "continuous" else v_oa > 0
+    cycling = ~scheduled & ((q_h > 0) | (q_c > 0))
+    on = scheduled | cycling
+    t_sup = supply_temperature_C(ah, h1["theta_e"].to_numpy())
+    full = RHO_CP_WH_M3K * v_d * (h1["theta_air"].to_numpy() - t_sup)
     need = q_c - q_h
     frac = np.full(len(h1), ah.minimum_flow_fraction)
     ok = full > 0
     frac[ok] = np.clip(need[ok] / full[ok], ah.minimum_flow_fraction, 1.0)
-    return on, frac, np.where(on, frac * v_d, 0.0)
+    return on, cycling, frac, np.where(on, frac * v_d, 0.0), t_sup
 
 
 @dataclass
@@ -115,9 +128,11 @@ def all_air(project: Project, zone: Zone, ah: AllAir, mv: MechanicalVentilation,
     t_room = h["theta_air"].to_numpy()
     v = h["supply_m3_h"].to_numpy()
     on = v > 0
+    cyc = h["night_cycle"].to_numpy(bool)
+    run = on & ~cyc                                            # scheduled operation: coil at the supply temperature
     frac = h["flow_fraction"].to_numpy()
     v_oa = h["airflow_m3_h"].to_numpy()
-    t_sup = ah.supply_air_temperature_C
+    t_sup = h["supply_temperature_C"].to_numpy()
     v_d = ah.supply_airflow_m3_h_m2 * zone.net_floor_area_m2
 
     fan = np.where(on, ah.fan_W_per_m3_s * v_d / 3600.0 * frac ** ah.fan_part_load_exponent, 0.0)
@@ -137,21 +152,21 @@ def all_air(project: Project, zone: Zone, ah: AllAir, mv: MechanicalVentilation,
         t_oa = np.where(f > f_min, t_e, t_oa)                 # economizer air bypasses heat recovery
     t_in = f * t_oa + (1 - f) * t_room + dt_fan
 
-    coil_c = np.where(on, RHO_CP_WH_M3K * v * np.maximum(t_in - t_sup, 0.0), 0.0)
-    coil_h = np.where(on, RHO_CP_WH_M3K * v * np.maximum(t_sup - t_in, 0.0), 0.0)
+    coil_c = np.where(run, RHO_CP_WH_M3K * v * np.maximum(t_in - t_sup, 0.0), 0.0)
+    coil_h = np.where(run, RHO_CP_WH_M3K * v * np.maximum(t_sup - t_in, 0.0), 0.0)
 
     # moisture: the coil leaves the air saturated at the supply temperature when it condenses
     m = RHO_AIR * v_safe / 3600.0
-    x_sat = humidity_ratio_at(t_sup, 100.0, p)
+    x_sat = humidity_ratio_at(t_sup, 100.0, p)   # per hour
     g = occupant_moisture_kg_s(project, zone, h["sched_occupancy"].to_numpy())
     x_room_ref = humidity_ratio_at(h["theta_C_set"].to_numpy(), 50.0, p)
     g = g + RHO_AIR * zone.infiltration_ach * zone.volume_m3 / 3600.0 * (x_e - x_room_ref)
     with np.errstate(divide="ignore", invalid="ignore"):
         x_dry = np.where(f > 0, x_e + (1 - f) / f * g / m, np.inf)
     x_mix = f * x_e + (1 - f) * (x_sat + g / m)
-    lat = np.where(on & (x_dry > x_sat), m * H_FG * np.maximum(x_mix - x_sat, 0.0), 0.0)
+    lat = np.where(run & (x_dry > x_sat), m * H_FG * np.maximum(x_mix - x_sat, 0.0), 0.0)
 
-    return AirHandler(on, v, np.where(on, f, 0.0), fan, coil_c, lat, coil_h, h["Q_H_W"].to_numpy())
+    return AirHandler(on, v, np.where(run, f, 0.0), fan, coil_c, lat, coil_h, np.where(run, h["Q_H_W"].to_numpy(), 0.0))
 
 
 def dhw_W(project: Project, zone: Zone, occupancy: np.ndarray, theta_e: np.ndarray) -> tuple[np.ndarray, np.ndarray]:

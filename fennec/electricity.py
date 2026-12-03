@@ -44,13 +44,13 @@ def simulate_zone(project: Project, zone: Zone, capacity_W: tuple[float, float])
     par = zone_model.parameters(project, zone)
     x, sch, flow = zone_model.inputs(project, zone, capacity_W)
     res = engine.simulate(par, x)
-    supply = frac = None
+    supply = frac = cycling = t_sup = None
     if isinstance(zone.systems.air, AllAir):
         # second pass: supply air enters the rooms as ventilation at the supply temperature
-        on, frac, supply = airside.supply_flow(zone.systems.air, zone.net_floor_area_m2, res, flow)
-        h_sup = airside.RHO_CP_WH_M3K * supply
+        on, cycling, frac, supply, t_sup = airside.supply_flow(zone.systems.air, zone.net_floor_area_m2, res, flow)
+        h_sup = airside.RHO_CP_WH_M3K * np.where(cycling, 0.0, supply)   # night cycling: room stays as in pass 1
         h_ve = x.H_ve + h_sup
-        x.theta_sup = (x.H_ve * x.theta_e + h_sup * zone.systems.air.supply_air_temperature_C) / h_ve
+        x.theta_sup = np.divide(x.H_ve * x.theta_e + h_sup * t_sup, h_ve, out=x.theta_e.astype(float).copy(), where=h_ve > 0)
         x.H_ve = h_ve
         res = engine.simulate(par, x)
     w = load_weather(project.weather.epw_path, project.run.calendar_year)
@@ -61,6 +61,7 @@ def simulate_zone(project: Project, zone: Zone, capacity_W: tuple[float, float])
     res["airflow_m3_h"] = flow
     if supply is not None:
         res["supply_m3_h"], res["flow_fraction"] = supply, frac
+        res["night_cycle"], res["supply_temperature_C"] = cycling, t_sup
     notes = []
     if w.dropped_feb29:
         notes.append("weather file contains 29 February; it was removed to fit the 365-day calendar")
@@ -95,7 +96,8 @@ def zone_results(project: Project, zone: Zone, zr: ZoneRun, design_heating_C: fl
     eff_h = systems.heating_efficiency(sysm.heating, sysm.emitters, te, rh, design_heating_C)
     if isinstance(sysm.air, AllAir):
         ah = airside.all_air(project, zone, sysm.air, sysm.ventilation, h, x_e, p)
-        heat_sys = ah.coil_heating_W + ah.reheat_W
+        cyc = h["night_cycle"].to_numpy(bool)
+        heat_sys = ah.coil_heating_W + ah.reheat_W + np.where(cyc, h["Q_H_W"].to_numpy(), 0.0)
         sens_sys, lat = ah.coil_cooling_W + h["Q_C_W"].to_numpy(), ah.coil_latent_W
         eff_sens = eff_lat = systems.cooling_efficiency(sysm.cooling, sysm.emitters, te, sysm.air.coil_medium_C)
         fans_W = ah.fan_W
@@ -141,8 +143,9 @@ def zone_results(project: Project, zone: Zone, zr: ZoneRun, design_heating_C: fl
     aux = sysm.auxiliary
     hydronic_h = 0.0 if isinstance(sysm.heating, DirectElectric) else 1.0
     hydronic_w = 0.0 if isinstance(gen_w, DirectElectric) else 1.0
+    hydronic_c = 0.0 if isinstance(sysm.cooling, Chiller) and sysm.cooling.direct_expansion else 1.0
     out["E_pumps_kWh"] = (aux.pumps_heating_fraction * (hydronic_h * out["Q_H_sys_kWh"] + hydronic_w * q_dhw)
-                          + aux.pumps_cooling_fraction * out["Q_C_sys_kWh"])
+                          + aux.pumps_cooling_fraction * hydronic_c * out["Q_C_sys_kWh"])
     water_sink = isinstance(sysm.cooling, Chiller) and sysm.cooling.sink == "water"
     out["E_aux_kWh"] = (aux.heat_rejection_fraction * out["Q_C_sys_kWh"] * (1.0 if water_sink else 0.0)
                         + aux.continuous_W_m2 * a * W_TO_KWH)

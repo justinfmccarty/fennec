@@ -190,3 +190,29 @@ def test_all_air_cools_more_than_ideal_loads(project):
     a, d = fn.run(p).annual, fn.run(doas).annual
     assert a["Q_C_sys_kWh"] > d["Q_C_sys_kWh"]
     assert a["Q_reheat_kWh"] > 0
+
+
+def test_all_air_without_infiltration_or_night_air(project):
+    """A core zone: no infiltration and no air at night must not give NaN supply temperatures."""
+    p, _ = _all_air(project, minimum_flow_fraction=0.3)
+    p.zones[0].infiltration_ach = 0.0
+    h = fn.run(p).hourly
+    assert not h.isna().any().any()
+
+
+def test_supply_air_reset_and_night_cycle(project):
+    p, ah = _all_air(project, supply_air_reset=(10.0, 16.0, 20.0, 12.0))
+    zone = p.zones[0]
+    h = simulate_zone(p, zone, (30000.0, 30000.0)).hourly
+    te, ts = h["theta_e"].to_numpy(), h["supply_temperature_C"].to_numpy()
+    assert np.allclose(ts[te <= 10], 16.0) and np.allclose(ts[te >= 20], 12.0)
+    cyc = h["night_cycle"].to_numpy(bool)
+    assert cyc.any() and (h.loc[cyc, "airflow_m3_h"] == 0).all()
+    z = fn.run(p).zones["floor"]
+    assert (z.loc[cyc, "Q_reheat_kWh"] == 0).all()
+
+
+def test_direct_expansion_has_no_chilled_water_pumps(project):
+    from fennec.model import Auxiliary
+    p = _fixed(project, cooling=Chiller(sink="air", direct_expansion=True), auxiliary=Auxiliary(pumps_heating_fraction=0.0))
+    assert fn.run(p).annual["E_pumps_kWh"] == pytest.approx(0.0, abs=1e-9)

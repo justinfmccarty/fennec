@@ -301,6 +301,7 @@ class Chiller(_Base):
     )
     approach_K: float = Field(5.0, ge=0)
     max_eer: float = Field(8.0, gt=0)
+    direct_expansion: bool = Field(False, description="refrigerant to the air-handler coil: no chilled-water pumps")
 
     def rating(self) -> tuple[float, float, float]:
         eer, sink, sup = RATED_COOLING[self.sink]
@@ -382,15 +383,23 @@ class AllAir(_Base):
 
     The supply air is a mix of outdoor air (at least ``ventilation``'s
     airflow; more with the economizer) and return air at room temperature,
-    plus fan heat, cooled or heated to ``supply_air_temperature_C`` at the
-    coil. Terminals reheat when the supply air over-cools a room. VAV: the
-    flow drops to ``minimum_flow_fraction`` when the room needs less cooling;
-    fan power follows flow fraction ** ``fan_part_load_exponent``.
+    plus fan heat, cooled or heated to the supply temperature at the coil
+    (fixed, or reset by outdoor temperature). Terminals reheat when the
+    supply air over-cools a room. VAV: the flow drops to
+    ``minimum_flow_fraction`` when the room needs less cooling; fan power
+    follows flow fraction ** ``fan_part_load_exponent``. Outside the
+    ventilation schedule the unit only cycles to hold the setback (no outdoor
+    air, supply at whatever temperature the room needs, no reheat).
+    ``ventilation``'s specific fan powers are not used (``fan_W_per_m3_s``).
     """
 
     type: Literal["all_air"] = "all_air"
     supply_airflow_m3_h_m2: float = Field(gt=0, description="design supply airflow per m2 floor")
     supply_air_temperature_C: float = Field(13.0, description="coil leaving air; 13 C is a typical VAV value")
+    supply_air_reset: tuple[float, float, float, float] | None = Field(
+        None, description="outdoor-air reset (outdoor low C, supply at low C, outdoor high C, supply at high C), "
+        "e.g. (10, 15.6, 21.1, 12.8); linear between, held outside. None = fixed supply temperature",
+    )
     minimum_flow_fraction: float = Field(1.0, gt=0, le=1, description="1 = constant volume")
     economizer: bool = Field(True, description="differential dry-bulb: more outdoor air when cooler than return air")
     fan_operation: Literal["scheduled", "continuous"] = Field(
