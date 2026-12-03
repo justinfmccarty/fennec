@@ -76,3 +76,7 @@ pytest                 # includes full 8760 h runs
 ## Weather data in `examples/weather`
 
 `2020_Milan.epw` is copied from the pyBuildingEnergy examples (BSD-3) for the example and tests only.
+
+## Licence
+
+MIT, see `LICENSE`. pyBuildingEnergy is BSD-3-Clause (EURAC).

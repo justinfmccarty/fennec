@@ -8,6 +8,8 @@ version = "0.2.0.dev0"
 description = "Hourly building energy and electricity demand profiles (EN ISO 52016-1 via pyBuildingEnergy) for teaching, pre-design and parametric workflows."
 readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Justin McCarty" }]
 dependencies = [
     # Calculation engine. Pinned on purpose: FENNEC's adapter depends on its
