@@ -2,12 +2,17 @@
 
 Capacity = the smallest power that keeps occupied unmet hours within the
 limits in ``project.sizing`` (default 150 h heating + 150 h cooling, i.e. the
-ASHRAE 90.1 total of 300 h). An occupied hour is unmet when the operative
-temperature is more than ``tolerance_K`` (default 1 K) outside the setpoint in
-force that hour.
+ASHRAE 90.1 total of 300 h). An occupied hour is unmet when the controlled
+temperature (air, or operative if ``setpoints.control = "operative"``) is more
+than ``tolerance_K`` (default 1 K) outside the setpoint in force that hour.
 
-The search uses the same simulation as the final run (same setback, same
-control), so the size reflects how the zone is operated. Heating and cooling
+If more capacity stops reducing unmet hours (e.g. hot surfaces keep the
+temperature up whatever the air system does), the search stops at the
+smallest capacity within 2 h of that plateau and reports
+``limited_by = "plateau"``.
+
+The search repeats the same 5R1C simulation as the final run (same setback,
+same control) with different capacities; each run takes tens of milliseconds. Heating and cooling
 are searched together: every simulation reports both unmet counts, and each
 capacity's interval is halved on its own count.
 
@@ -25,39 +30,25 @@ from functools import lru_cache
 import numpy as np
 import pandas as pd
 
+from . import zone_model
 from .design_conditions import DesignConditions, from_epw
 from .model import Project, Zone
 
-RHO_CP_WH_M3K = 1.2 * 1005 / 3600  # air, Wh/(m3 K)
-GROUND_FACTOR = 0.5
+PLATEAU_H = 2  # unmet hours: if doubling capacity gains less than this, more capacity does not help
 
-
-# ---------------------------------------------------------------- steady-state
-
-def h_transmission_W_K(project: Project, zone: Zone) -> float:
-    """Outdoor surfaces, windows, thermal bridges; ground surfaces x 0.5."""
-    h = zone.thermal_bridges_W_K
-    for s in zone.surfaces:
-        if s.boundary == "adiabatic":
-            continue
-        f = GROUND_FACTOR if s.boundary == "ground" else 1.0
-        h += f * project.opaque(s.construction).u_W_m2K * s.opaque_area_m2
-        h += sum(project.window(w.construction).u_W_m2K * w.area_m2 for w in s.windows)
-    return h
-
-
-def h_ventilation_W_K(zone: Zone) -> float:
-    """Infiltration + mechanical ventilation after heat recovery."""
-    h = zone.infiltration_ach * zone.volume_m3 * RHO_CP_WH_M3K
+def h_total_design_W_K(project: Project, zone: Zone) -> float:
+    """Transmission (5R1C H_tr_w + H_tr_op) + infiltration + full mechanical airflow after heat recovery."""
+    par = zone_model.parameters(project, zone)
+    h = par.H_tr_w + par.H_tr_op + zone.infiltration_ach * zone.volume_m3 * zone_model.RHO_CP_WH_M3K
     mv = zone.systems.ventilation
     if mv is not None:
-        h += mv.airflow_m3_h_m2 * zone.net_floor_area_m2 * (1 - mv.heat_recovery_efficiency) * RHO_CP_WH_M3K
+        h += mv.airflow_m3_h_m2 * zone.net_floor_area_m2 * (1 - mv.heat_recovery_efficiency) * zone_model.RHO_CP_WH_M3K
     return h
 
 
 def heating_design_load_W(project: Project, zone: Zone, design_temperature_C: float) -> float:
-    h = h_transmission_W_K(project, zone) + h_ventilation_W_K(zone)
-    return h * max(0.0, zone.setpoints.heating_C - design_temperature_C)
+    """Steady-state loss at the design temperature, without solar or internal gains."""
+    return h_total_design_W_K(project, zone) * max(0.0, zone.setpoints.heating_C - design_temperature_C)
 
 
 def cooling_first_guess_W(project: Project, zone: Zone, design_temperature_C: float) -> float:
@@ -71,7 +62,7 @@ def cooling_first_guess_W(project: Project, zone: Zone, design_temperature_C: fl
         for w in s.windows:
             wc = project.window(w.construction)
             solar += w.area_m2 * (1 - wc.frame_fraction) * wc.g_value * irr
-    h = h_transmission_W_K(project, zone) + h_ventilation_W_K(zone)
+    h = h_total_design_W_K(project, zone)
     return internal + solar + max(0.0, h * (design_temperature_C - zone.setpoints.cooling_C))
 
 
@@ -86,16 +77,20 @@ def design_conditions(project: Project) -> DesignConditions:
 
 # ---------------------------------------------------------------- unmet hours
 
-def unmet_hours(zone: Zone, hourly: pd.DataFrame, profiles: pd.DataFrame, tolerance_K: float) -> tuple[int, int]:
-    """Occupied hours with operative temperature beyond setpoint +/- tolerance."""
-    sp = zone.setpoints
-    occupied = profiles["occupancy_profile"].to_numpy() > 0
-    t_op = hourly["T_op"].to_numpy(dtype=float)
-    t_h = np.where(profiles["heating_profile"].to_numpy() > 0, sp.heating_C, sp.heating_setback_C)
-    t_c = np.where(profiles["cooling_profile"].to_numpy() > 0, sp.cooling_C, sp.cooling_setback_C)
-    heat = int(np.sum(occupied & (t_op < t_h - tolerance_K)))
-    cool = int(np.sum(occupied & (t_op > t_c + tolerance_K)))
+def unmet_flags(hourly: pd.DataFrame, tolerance_K: float, control: str = "air") -> tuple[np.ndarray, np.ndarray]:
+    """Occupied hours where the controlled temperature (air or operative) is more
+    than ``tolerance_K`` outside the setpoint in force. Only these hours can be
+    removed by more capacity."""
+    occupied = hourly["sched_occupancy"].to_numpy() > 0
+    t = hourly["theta_air" if control == "air" else "theta_op"].to_numpy(dtype=float)
+    heat = occupied & (t < hourly["theta_H_set"].to_numpy() - tolerance_K)
+    cool = occupied & (t > hourly["theta_C_set"].to_numpy() + tolerance_K)
     return heat, cool
+
+
+def unmet_hours(hourly: pd.DataFrame, tolerance_K: float, control: str = "air") -> tuple[int, int]:
+    h, c = unmet_flags(hourly, tolerance_K, control)
+    return int(h.sum()), int(c.sum())
 
 
 # ---------------------------------------------------------------- search
@@ -107,18 +102,19 @@ class ZoneSizing:
     cooling_W: float
     heating_design_load_W: float
     heating_design_temperature_C: float
-    heating_limited_by: str            # "unmet_hours" | "design_load" | "user"
+    heating_limited_by: str            # "unmet_hours" | "design_load" | "plateau" | "user"
     unmet_hours_heating: int
     unmet_hours_cooling: int
     trials: list[dict] = field(default_factory=list)   # capacity vs unmet hours
+    cooling_limited_by: str = "unmet_hours"            # "unmet_hours" | "plateau" | "user" | "no_cooling"
 
     @property
     def curve(self) -> pd.DataFrame:
         return pd.DataFrame(self.trials)
 
 
-def size_zone(project: Project, zone: Zone, quiet: bool = True) -> ZoneSizing:
-    from .adapter_pbe import run_zone
+def size_zone(project: Project, zone: Zone) -> ZoneSizing:
+    from . import electricity
 
     st = project.sizing
     dc = design_conditions(project)
@@ -130,8 +126,8 @@ def size_zone(project: Project, zone: Zone, quiet: bool = True) -> ZoneSizing:
     trials: list[dict] = []
 
     def simulate(cap_h: float, cap_c: float) -> tuple[int, int]:
-        zr = run_zone(project, zone, (cap_h, cap_c), quiet=quiet)
-        uh, uc = unmet_hours(zone, zr.hourly, zr.profiles, st.tolerance_K)
+        zr = electricity.simulate_zone(project, zone, (cap_h, cap_c))
+        uh, uc = unmet_hours(zr.hourly, st.tolerance_K, zone.setpoints.control)
         trials.append({"heating_W": cap_h, "cooling_W": cap_c,
                        "unmet_hours_heating": uh, "unmet_hours_cooling": uc})
         return uh, uc
@@ -149,12 +145,15 @@ def size_zone(project: Project, zone: Zone, quiet: bool = True) -> ZoneSizing:
     cap_h = hi_h if search_h else fixed_h
     cap_c = hi_c if search_c else fixed_c
 
-    ok_h = lambda u: u <= st.unmet_hours_heating  # noqa: E731
-    ok_c = lambda u: u <= st.unmet_hours_cooling  # noqa: E731
+    # unmet-hour targets; raised to the plateau if more capacity stops helping
+    target = {"h": st.unmet_hours_heating, "c": st.unmet_hours_cooling}
+    plateau = {"h": False, "c": False}
+    ok_h = lambda u: u <= target["h"]  # noqa: E731
+    ok_c = lambda u: u <= target["c"]  # noqa: E731
 
-    # 1. grow upper bounds until they meet the limits
+    # 1. grow upper bounds until they meet the limits (or stop improving)
     uh, uc = simulate(cap_h, cap_c)
-    for _ in range(4):
+    for _ in range(6):
         grow_h = search_h and not ok_h(uh)
         grow_c = search_c and not ok_c(uc)
         if not (grow_h or grow_c) or len(trials) >= st.max_runs:
@@ -165,7 +164,16 @@ def size_zone(project: Project, zone: Zone, quiet: bool = True) -> ZoneSizing:
             lo_c, hi_c = hi_c, 2 * hi_c
         cap_h = hi_h if search_h else fixed_h
         cap_c = hi_c if search_c else fixed_c
+        prev = (uh, uc)
         uh, uc = simulate(cap_h, cap_c)
+        for key, grew, before, after in (("h", grow_h, prev[0], uh), ("c", grow_c, prev[1], uc)):
+            if grew and before - after < PLATEAU_H:
+                target[key] = after + PLATEAU_H
+                plateau[key] = True
+                if key == "h":
+                    lo_h = floor_h if search_h else 0.0
+                else:
+                    lo_c = 0.0
     best = {"h": (hi_h, uh), "c": (hi_c, uc)}
 
     # 2. halve both intervals on their own unmet counts
@@ -190,14 +198,21 @@ def size_zone(project: Project, zone: Zone, quiet: bool = True) -> ZoneSizing:
                 lo_c = mid_c
 
     if search_h:
-        # the search starts at the design load; ending within one step of it means
-        # the design load, not the unmet-hours limit, decided the size
+        # the search starts at the design load; if every tried capacity met the
+        # limit, check the design load itself: then it, not unmet hours, decides
         heat = max(hi_h, floor_h)
-        near_floor = hi_h - floor_h <= max(st.relative_precision * hi_h, min_step)
-        limited = "design_load" if near_floor else "unmet_hours"
+        limited = "plateau" if plateau["h"] else "unmet_hours"
+        if lo_h <= floor_h and floor_h > 0 and len(trials) < st.max_runs + 1:
+            uh_floor, _ = simulate(floor_h, hi_c if search_c else fixed_c)
+            if ok_h(uh_floor):
+                heat, limited, best["h"] = floor_h, "design_load", (floor_h, uh_floor)
     else:
         heat, limited = fixed_h, "user"
     cool = hi_c if search_c else fixed_c
+    if search_c:
+        cool_limited = "plateau" if plateau["c"] else "unmet_hours"
+    else:
+        cool_limited = "user" if user.cooling_W is not None else "no_cooling"
 
     return ZoneSizing(
         zone=zone.name, heating_W=float(heat), cooling_W=float(cool),
@@ -205,7 +220,7 @@ def size_zone(project: Project, zone: Zone, quiet: bool = True) -> ZoneSizing:
         heating_limited_by=limited,
         unmet_hours_heating=int(best["h"][1]) if search_h else -1,
         unmet_hours_cooling=int(best["c"][1]) if search_c else -1,
-        trials=trials,
+        trials=trials, cooling_limited_by=cool_limited,
     )
 
 
@@ -244,12 +259,12 @@ def needs_sizing(zone: Zone) -> bool:
     return c.heating_W is None or (c.cooling_W is None and zone.systems.heat_pump.cooling)
 
 
-def size(project: Project, quiet: bool = True) -> Sizing:
+def size(project: Project) -> Sizing:
     """Size every zone of ``project`` (zones with both capacities given are kept)."""
     zones = {}
     for z in project.zones:
         if needs_sizing(z):
-            zones[z.name] = size_zone(project, z, quiet=quiet)
+            zones[z.name] = size_zone(project, z)
         else:
             c = z.systems.capacity
             zones[z.name] = ZoneSizing(z.name, c.heating_W, c.cooling_W if c.cooling_W is not None else 0.0,

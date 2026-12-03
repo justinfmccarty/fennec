@@ -1,18 +1,16 @@
 # FENNEC
 
-Hourly building energy and electricity demand profiles for teaching, pre-design studies and parametric workflows.
+A transparent early-design tool that turns a handful of building inputs into hourly and monthly heating, cooling and electricity demand plus system sizes, for teaching and pre-design.
 
-FENNEC is a layer around [pyBuildingEnergy](https://github.com/EURAC-EEBgroup/pyBuildingEnergy) (EURAC, BSD-3), which provides the thermal calculation (EN ISO 52016-1 hourly method) and the system models (EN 15316, EN 16798). FENNEC adds:
+- **Method:** ISO 13790 simple hourly method (5R1C network), the same network as SIA 2044's hourly method, in one readable module (`fennec/engine.py`). About 40 ms per zone-year.
+- **Solar:** sun position and Perez sky model (pvlib) on any tilt and azimuth.
+- **Electricity by end use:** heating and cooling (heat pump with a fraction of the Carnot COP), fans, lighting, equipment.
+- **Sizing:** smallest heating and cooling capacity that keeps occupied unmet hours within a limit (default 150 h + 150 h, ASHRAE 90.1's 300 h); heating never below the steady-state design load.
+- **Design conditions and `.ddy` file** computed from the weather file's hourly data.
+- **Use profiles** from the City Energy Analyst databases (CH after SIA 2024, DE, SG).
+- **Heat balance** per month for teaching; self-sufficiency against an external PV series.
 
-- an input format with units in every field name and validation before any run;
-- hourly electricity by end use (heating, cooling, fans, lighting, equipment);
-- a fixed holiday calendar and calendar year, so results are reproducible;
-- capacity sizing: the smallest heating/cooling capacity that keeps occupied unmet hours within a limit;
-- design conditions and an EnergyPlus `.ddy` file computed from the weather file's hourly data;
-- batch runs in parallel processes;
-- metrics such as self-sufficiency against an external generation series (e.g. PV).
-
-Status: **v0.2 development (Phase 1)**. The previous ISO 13790 monthly/hourly app and the Excel workbook are kept in `legacy/` and are no longer maintained.
+The previous ISO 13790 monthly/hourly app and the Excel workbook are in `legacy/` and no longer maintained.
 
 ## Install
 
@@ -21,83 +19,94 @@ uv venv -p 3.13
 uv pip install -e ".[dev]"
 ```
 
-pyBuildingEnergy is pinned to `2.3.0`. FENNEC checks the installed version before each run.
-
 ## Use
 
 ```python
 import fennec as fn
 
 proj = fn.load("examples/office_floor.json")
-res = fn.run(proj)
+res = fn.run(proj)               # sizes capacities first if none are given
 
-res.hourly            # building, 8760 rows, kWh per hour
+res.hourly                       # building, 8760 rows, kWh per hour
 res.monthly
-res.summary()         # totals, unmet hours and sized capacities (for reporting and LCA)
+res.heat_balance()               # monthly heat balance, kWh
+res.summary()                    # totals, unmet hours, sized capacities (for reporting and LCA)
 res.to_csv("out/")
 
 pv = fn.io.read_series("pv.csv")                     # your own hourly kWh series
 fn.metrics.self_sufficiency(res.hourly["E_total_kWh"], pv)
 ```
 
-Command-line example: `python examples/run_office_floor.py`.
+`python examples/run_office_floor.py` writes CSVs, `design_days.ddy` and three figures (weeks of electricity, sizing curve, monthly heat balance).
 
-## Sizing
-
-If a zone has no `systems.capacity`, `fn.run` sizes it first:
-
-1. **Design conditions** come from the weather file's hourly data (not its header, which is often wrong or empty): heating 99.6 % / 99 %, cooling 0.4 % / 1 % with mean coincident wet-bulb, daily range of the warmest month, coincident wind. `fn.design_conditions.from_epw(path).to_ddy("site.ddy")` writes them as EnergyPlus design days. One year of data gives less extreme values than ASHRAE's multi-year tables.
-2. **Heating minimum:** steady-state transmission + ventilation loss at the 99.6 % temperature (or `sizing.heating_design_temperature_C`), without solar or internal gains.
-3. **Unmet-hours search:** the same hourly simulation is repeated with different capacities until each service meets its limit (default 150 h heating + 150 h cooling = ASHRAE 90.1's 300 h). An occupied hour is unmet when the operative temperature is more than 1 K outside the setpoint in force. Heating and cooling are searched together, about 6–8 simulations per zone.
-
-Unlimited capacity is not used for sizing: with operative-temperature control, pyBuildingEnergy then asks for single-hour spikes of several hundred W/m² (the air is driven far from the setpoint to offset hot or cold surfaces).
-
-For parametric studies, size one representative case and keep the capacities for its variants:
+### Use profiles
 
 ```python
-sz = fn.size(base)                 # design conditions + search
+from fennec import profiles
+profiles.available()                         # {"CEA-CH": [...], "CEA-DE": [...], "CEA-SG": [...]}
+p = profiles.get("CEA-CH", "OFFICE")
+p.use_profile, p.setpoints, p.ventilation_airflow_m3_h_m2
+```
+
+The libraries are converted from the [City Energy Analyst](https://github.com/architecture-building-systems/CityEnergyAnalyst) databases (MIT, ETH Zurich A/S) by `tools/import_cea.py`; the Swiss set is derived from SIA 2024. CEA's "OFF" hours use the setback temperature; ventilation runs while the zone is occupied. Use types FENNEC cannot represent are listed by `profiles.skipped(library)`.
+
+### Parametric studies
+
+Size one representative case and keep its capacities for the variants; each variant is then one simulation, and its unmet hours tell you when to re-size:
+
+```python
+sz = fn.size(base)
 variants = [sz.apply(v) for v in variants]
-results = fn.run_batch(variants)   # one simulation each; check summary()["unmet_hours_*"]
+results = fn.run_batch(variants)
 ```
 
 ## Input format
 
-A project has a site (with `country` for public holidays), a weather file (EPW), libraries of constructions and use profiles, and one or more zones. Zones are thermally uncoupled. Each zone has surfaces given as **gross** area with their windows attached; FENNEC subtracts the window area.
+A project has a site (`country`, optional `subdivision` such as a Swiss canton, for public holidays), an EPW weather file, libraries of constructions and use profiles, and one or more zones. Zones are thermally uncoupled. Each zone has surfaces given as **gross** area with their windows attached; FENNEC subtracts the window area. Surfaces between zones are entered as `adiabatic` (they still count as thermal mass). The full schema: `fennec.io.json_schema()`.
 
-The full schema is available from `fennec.io.json_schema()`. See `examples/office_floor.json`.
+## Method
 
-## How the electricity profile is built
-
-| End use | Source |
+| Part | Model |
 |---|---|
-| Lighting, equipment | power density × floor area × the same hourly schedule pyBuildingEnergy uses for the heat gains |
-| Fans | AHU fan power from pyBuildingEnergy (EN 16798-5-1) |
-| Heating, cooling | pyBuildingEnergy's EN 15316-4-2 heat pump, run on the hourly heating/cooling needs (zone + AHU coils) |
+| Zone | 5R1C (ISO 13790 Annex C): air, surface and mass nodes; C_m = sum of kappa x A of all opaque surfaces |
+| Control | air temperature (standard) or operative temperature (`setpoints.control`), limited by capacity |
+| Transmission | U x A; ground surfaces x 0.5; thermal bridges in W/K |
+| Ventilation | infiltration + mechanical airflow x (1 - heat recovery); heat recovery bypassed when outdoor air is warmer than the heating setpoint |
+| Solar | Perez on each surface; windows g x 0.9 x (1 - frame fraction) x fixed shading, movable shading above an irradiance threshold; opaque alpha x R_se x U; sky radiation subtracted |
+| Internal gains | occupants + all lighting and equipment power |
+| Heat pump | COP = 0.45 x Carnot with 5 K approach on each side; heating supply 35 C at the design temperature to 25 C at 15 C outdoor |
+| Calendar | weekday, Saturday, Sunday; public holidays use the Sunday profile. Results are dated by `run.calendar_year`; 29 February in a weather file is removed |
 
-The heat pump model works in 1 K outdoor-temperature bins and returns results per bin. FENNEC maps each hour back to its bin, `E_hour = Q_hour × E_bin / Q_bin`, which keeps the bin and annual totals exactly and keeps the COP's dependence on outdoor temperature. Part-load effects become bin averages.
+### Sizing
 
-Heat pump capacities are scaled to each zone's peak load × `sizing_margin`. Default performance maps are pyBuildingEnergy's reference examples, not product data.
+1. Design conditions from the weather file's hourly data (never its header): heating 99.6 % / 99 %, cooling 0.4 % / 1 % with mean coincident wet-bulb, daily range, wind. `fn.design_conditions.from_epw(path).to_ddy("site.ddy")` writes EnergyPlus design days (cooling days use the ASHRAE clear-sky model). Check against ASHRAE 2009 for Chicago O'Hare: heating 99.6 % -20.0 C (ASHRAE -20.0), cooling 0.4 % 32.2 C (33.3).
+2. Heating minimum: steady-state loss at the 99.6 % temperature, without gains.
+3. Search: the year is simulated with different capacities until each service meets its unmet-hours limit. Unmet hours are counted on the controlled temperature. If more capacity stops helping (a plateau), the search stops there and says so.
 
-## Limits (v0.2)
+Comfort: `overheating_hours_operative` counts occupied hours with operative temperature above the cooling setpoint + 1 K, which an air system may not remove (hot surfaces); it points to shading rather than more cooling.
 
-- Two day types (weekday, weekend/holiday), as in pyBuildingEnergy.
-- No domestic hot water yet.
-- Zones are thermally uncoupled; surfaces between zones are entered as `adiabatic`.
-- Use profiles in the example are illustrative; ISO 18523-1 and SIA 2024 libraries come in Phase 2.
-- About 5–15 s per zone-year; sizing adds about 6–8 simulations per zone.
-- Cooling design days use the ASHRAE clear-sky model, not fitted tau values.
+### Comparison with EN ISO 52016-1
+
+`tools/compare_pbe.py` runs the same case in [pyBuildingEnergy](https://github.com/EURAC-EEBgroup/pyBuildingEnergy) (EN ISO 52016-1 hourly method, development only). Example office, Chicago TMY3, infiltration only, no shading, air-temperature control: heating need 19.9 vs 26.1 kWh/m2 (-24 %), cooling need 45.5 vs 38.9 kWh/m2 (+17 %), hourly correlation 0.87 / 0.92, same monthly pattern. Differences come from the lumped vs per-element mass, the solar models and day types.
+
+## Limits
+
+- One thermal mass node per zone; zones uncoupled.
+- No domestic hot water; no latent loads.
+- Heat pump part-load and defrost are not modelled.
+- Design conditions from one year of data are less extreme than ASHRAE's multi-year tables.
 
 ## Tests
 
 ```bash
-pytest -m "not slow"   # fast checks
-pytest                 # includes full 8760 h runs
+pytest          # ~2 s, includes full-year runs and sizing
 ```
 
-## Weather data in `examples/weather`
+## Data in `examples/weather`
 
-`2020_Milan.epw` is copied from the pyBuildingEnergy examples (BSD-3) for the example and tests only.
+- `2020_Milan.epw`: from the pyBuildingEnergy examples (BSD-3).
+- `USA_IL_Chicago-OHare.Intl.AP.725300_TMY3.epw`: from the EnergyPlus repository (BSD-3), used for the ASHRAE and EN ISO 52016-1 comparisons.
 
 ## Licence
 
-MIT, see `LICENSE`. pyBuildingEnergy is BSD-3-Clause (EURAC).
+MIT, see `LICENSE`. Profile data from City Energy Analyst (MIT, ETH Zurich A/S).

@@ -25,46 +25,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-EPW_COLUMNS = {
-    "year": 0, "month": 1, "day": 2, "hour": 3,
-    "dry_bulb_C": 6, "dew_point_C": 7, "rh_pct": 8, "pressure_Pa": 9,
-    "wind_dir_deg": 20, "wind_speed_m_s": 21,
-}
+from .weather import EpwLocation
+from .weather import read_epw_raw as read_epw
+
 MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"]
-
-
-# ---------------------------------------------------------------- EPW
-
-@dataclass
-class EpwLocation:
-    city: str
-    country: str
-    latitude: float
-    longitude: float
-    time_zone_h: float
-    elevation_m: float
-
-
-def read_epw(path: str | Path) -> tuple[EpwLocation, pd.DataFrame]:
-    path = Path(path)
-    with path.open(encoding="utf-8", errors="replace") as f:
-        lines = f.readlines()
-    loc = lines[0].strip().split(",")
-    location = EpwLocation(
-        city=loc[1].strip(), country=loc[3].strip(),
-        latitude=float(loc[6]), longitude=float(loc[7]),
-        time_zone_h=float(loc[8]), elevation_m=float(loc[9]),
-    )
-    rows = [ln.strip().split(",") for ln in lines[8:] if ln.strip()]
-    data = pd.DataFrame({k: [r[i] for r in rows] for k, i in EPW_COLUMNS.items()})
-    data = data.apply(pd.to_numeric, errors="coerce")
-    # EPW missing-value codes
-    for col, missing in [("dry_bulb_C", 99.9), ("dew_point_C", 99.9), ("pressure_Pa", 999999),
-                         ("wind_speed_m_s", 999), ("wind_dir_deg", 999)]:
-        data.loc[data[col] >= missing, col] = np.nan
-    if data["dry_bulb_C"].isna().mean() > 0.01:
-        raise ValueError(f"{path.name}: more than 1 % of dry-bulb values missing")
-    return location, data
 
 
 # ---------------------------------------------------------------- psychrometrics (ASHRAE Fundamentals ch. 1)

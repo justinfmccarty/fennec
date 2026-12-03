@@ -1,74 +1,633 @@
 {
-  "name": "office_floor_milan",
-  "site": {"latitude": 45.464, "longitude": 9.189, "country": "IT"},
-  "weather": {"epw_path": "weather/2020_Milan.epw"},
-  "run": {"calendar_year": 2025},
-  "opaque_constructions": [
-    {"name": "ext_wall_retrofit", "u_W_m2K": 0.25, "areal_heat_capacity_J_m2K": 110000, "solar_absorptance": 0.6, "mass_position": "inside"},
-    {"name": "concrete_slab", "u_W_m2K": 0.6, "areal_heat_capacity_J_m2K": 250000, "solar_absorptance": 0.6, "mass_position": "distributed"}
-  ],
-  "window_constructions": [
-    {"name": "triple_glazing", "u_W_m2K": 0.9, "g_value": 0.5, "frame_fraction": 0.2}
-  ],
-  "use_profiles": [
+ "name": "office_floor_milan",
+ "site": {
+  "latitude": 45.464,
+  "longitude": 9.189,
+  "country": "IT"
+ },
+ "weather": {
+  "epw_path": "weather/2020_Milan.epw"
+ },
+ "run": {
+  "calendar_year": 2025
+ },
+ "opaque_constructions": [
+  {
+   "name": "ext_wall_retrofit",
+   "u_W_m2K": 0.25,
+   "areal_heat_capacity_J_m2K": 60000,
+   "solar_absorptance": 0.6
+  },
+  {
+   "name": "concrete_slab",
+   "u_W_m2K": 0.6,
+   "areal_heat_capacity_J_m2K": 110000,
+   "solar_absorptance": 0.6
+  }
+ ],
+ "window_constructions": [
+  {
+   "name": "triple_glazing",
+   "u_W_m2K": 0.9,
+   "g_value": 0.5,
+   "frame_fraction": 0.2
+  }
+ ],
+ "use_profiles": [
+  {
+   "name": "CEA-CH/OFFICE",
+   "source": "City Energy Analyst CH database (after SIA 2024 for CH), MIT, commit d74cab459d",
+   "occupant_density_m2_per_person": 14.0,
+   "sensible_gain_W_per_person": 70.0,
+   "lighting_W_m2": 15.9,
+   "equipment_W_m2": 7.0,
+   "occupancy": {
+    "weekday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.2,
+     0.6,
+     1.0,
+     1.0,
+     0.8,
+     0.4,
+     0.6,
+     1.0,
+     0.8,
+     0.6,
+     0.2,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "saturday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "sunday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "lighting": {
+    "weekday": [
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.2,
+     0.6,
+     0.8,
+     1.0,
+     0.8,
+     0.4,
+     0.6,
+     1.0,
+     0.8,
+     0.6,
+     0.2,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1
+    ],
+    "saturday": [
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1
+    ],
+    "sunday": [
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1
+    ]
+   },
+   "equipment": {
+    "weekday": [
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.2,
+     0.6,
+     0.8,
+     1.0,
+     0.8,
+     0.4,
+     0.6,
+     1.0,
+     0.8,
+     0.6,
+     0.2,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1
+    ],
+    "saturday": [
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1
+    ],
+    "sunday": [
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1,
+     0.1
+    ]
+   },
+   "heating": {
+    "weekday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "saturday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "sunday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "cooling": {
+    "weekday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "saturday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "sunday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   },
+   "ventilation": {
+    "weekday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     1.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "saturday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "sunday": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ]
+   }
+  }
+ ],
+ "zones": [
+  {
+   "name": "floor",
+   "net_floor_area_m2": 450,
+   "volume_m3": 1575,
+   "use_profile": "CEA-CH/OFFICE",
+   "setpoints": {
+    "control": "air",
+    "heating_C": 21.0,
+    "heating_setback_C": 12.0,
+    "cooling_C": 26.0,
+    "cooling_setback_C": 28.0
+   },
+   "infiltration_ach": 0.1,
+   "thermal_bridges_W_K": 20,
+   "surfaces": [
     {
-      "name": "office_illustrative",
-      "building_type_class": "Office",
-      "occupant_density_m2_per_person": 12,
-      "sensible_gain_W_per_person": 70,
-      "lighting_W_m2": 8,
-      "equipment_W_m2": 10,
-      "occupancy": {
-        "weekday": [0,0,0,0,0,0,0,0.2,0.6,0.9,0.9,0.9,0.5,0.7,0.9,0.9,0.8,0.5,0.2,0.1,0,0,0,0],
-        "weekend": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
-      },
-      "lighting": {
-        "weekday": [0.05,0.05,0.05,0.05,0.05,0.05,0.1,0.4,0.8,0.9,0.9,0.9,0.7,0.8,0.9,0.9,0.8,0.6,0.3,0.15,0.05,0.05,0.05,0.05],
-        "weekend": [0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05,0.05]
-      },
-      "equipment": {
-        "weekday": [0.2,0.2,0.2,0.2,0.2,0.2,0.3,0.5,0.8,0.9,0.9,0.9,0.7,0.8,0.9,0.9,0.8,0.6,0.4,0.3,0.2,0.2,0.2,0.2],
-        "weekend": [0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2,0.2]
-      },
-      "heating": {
-        "weekday": [0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0],
-        "weekend": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
-      },
-      "cooling": {
-        "weekday": [0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0],
-        "weekend": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
-      },
-      "ventilation": {
-        "weekday": [0,0,0,0,0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0],
-        "weekend": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+     "name": "wall_N",
+     "construction": "ext_wall_retrofit",
+     "area_m2": 105,
+     "azimuth_deg": 0,
+     "tilt_deg": 90,
+     "windows": [
+      {
+       "construction": "triple_glazing",
+       "area_m2": 42
       }
-    }
-  ],
-  "zones": [
+     ]
+    },
     {
-      "name": "floor",
-      "net_floor_area_m2": 450,
-      "volume_m3": 1575,
-      "use_profile": "office_illustrative",
-      "setpoints": {"heating_C": 21, "heating_setback_C": 16, "cooling_C": 26, "cooling_setback_C": 30},
-      "infiltration_ach": 0.1,
-      "thermal_bridges_W_K": 20,
-      "surfaces": [
-        {"name": "wall_N", "construction": "ext_wall_retrofit", "area_m2": 105, "azimuth_deg": 0, "tilt_deg": 90,
-         "windows": [{"construction": "triple_glazing", "area_m2": 42}]},
-        {"name": "wall_S", "construction": "ext_wall_retrofit", "area_m2": 105, "azimuth_deg": 180, "tilt_deg": 90,
-         "windows": [{"construction": "triple_glazing", "area_m2": 42}]},
-        {"name": "wall_E", "construction": "ext_wall_retrofit", "area_m2": 52.5, "azimuth_deg": 90, "tilt_deg": 90,
-         "windows": [{"construction": "triple_glazing", "area_m2": 21}]},
-        {"name": "wall_W", "construction": "ext_wall_retrofit", "area_m2": 52.5, "azimuth_deg": 270, "tilt_deg": 90,
-         "windows": [{"construction": "triple_glazing", "area_m2": 21}]},
-        {"name": "floor_slab", "construction": "concrete_slab", "area_m2": 450, "tilt_deg": 180, "boundary": "adiabatic"},
-        {"name": "ceiling_slab", "construction": "concrete_slab", "area_m2": 450, "tilt_deg": 0, "boundary": "adiabatic"}
-      ],
-      "systems": {
-        "heat_pump": {"source_type": "air", "cooling": true, "sizing_margin": 1.1},
-        "ventilation": {"airflow_m3_h_m2": 2.5, "heat_recovery_efficiency": 0.75, "supply_temperature_C": 19, "cooling_coil": false}
+     "name": "wall_S",
+     "construction": "ext_wall_retrofit",
+     "area_m2": 105,
+     "azimuth_deg": 180,
+     "tilt_deg": 90,
+     "windows": [
+      {
+       "construction": "triple_glazing",
+       "area_m2": 42,
+       "movable_shading": {
+        "g_value_with_shading": 0.12,
+        "threshold_W_m2": 200
+       }
       }
+     ]
+    },
+    {
+     "name": "wall_E",
+     "construction": "ext_wall_retrofit",
+     "area_m2": 52.5,
+     "azimuth_deg": 90,
+     "tilt_deg": 90,
+     "windows": [
+      {
+       "construction": "triple_glazing",
+       "area_m2": 21,
+       "movable_shading": {
+        "g_value_with_shading": 0.12,
+        "threshold_W_m2": 200
+       }
+      }
+     ]
+    },
+    {
+     "name": "wall_W",
+     "construction": "ext_wall_retrofit",
+     "area_m2": 52.5,
+     "azimuth_deg": 270,
+     "tilt_deg": 90,
+     "windows": [
+      {
+       "construction": "triple_glazing",
+       "area_m2": 21,
+       "movable_shading": {
+        "g_value_with_shading": 0.12,
+        "threshold_W_m2": 200
+       }
+      }
+     ]
+    },
+    {
+     "name": "floor_slab",
+     "construction": "concrete_slab",
+     "area_m2": 450,
+     "tilt_deg": 180,
+     "boundary": "adiabatic"
+    },
+    {
+     "name": "ceiling_slab",
+     "construction": "concrete_slab",
+     "area_m2": 450,
+     "tilt_deg": 0,
+     "boundary": "adiabatic"
     }
-  ]
+   ],
+   "systems": {
+    "heat_pump": {
+     "source_type": "air",
+     "cooling": true
+    },
+    "ventilation": {
+     "airflow_m3_h_m2": 2.5714,
+     "heat_recovery_efficiency": 0.75
+    }
+   }
+  }
+ ]
 }

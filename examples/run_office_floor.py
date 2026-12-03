@@ -64,15 +64,51 @@ def plot_sizing(res: fn.Results, proj: fn.Project, path: Path) -> None:
     fig.savefig(path, dpi=150)
 
 
+def plot_balance(res: fn.Results, path: Path) -> None:
+    b = res.heat_balance().drop(index="year")
+    m = b.index
+    fig, ax = plt.subplots(figsize=(10, 4))
+    gains = [("gain_internal_kWh", "Internal gains", "#7d6b91"), ("gain_solar_kWh", "Solar gains", "#d9b44a"),
+             ("Q_H_kWh", "Heating", "#b5651d")]
+    losses = [("loss_ventilation_kWh", "Ventilation", "#8a8a5c"), ("loss_windows_kWh", "Windows", "#4f7c82"),
+              ("loss_opaque_kWh", "Opaque elements", "#9c8f7a"), ("Q_C_kWh", "Cooling", "#2f5d62")]
+    bottom = 0
+    for col, label, colour in gains:
+        ax.bar(m - 0.2, b[col], 0.4, bottom=bottom, label=label, color=colour)
+        bottom = bottom + b[col]
+    # a negative loss (e.g. heat entering through windows in summer) is drawn as a hatched gain
+    for col, label, colour in losses:
+        inflow = (-b[col]).clip(lower=0)
+        if inflow.sum() > 0:
+            ax.bar(m - 0.2, inflow, 0.4, bottom=bottom, color=colour, hatch="///", edgecolor="white", lw=0)
+            bottom = bottom + inflow
+    bottom = 0
+    for col, label, colour in losses:
+        out = b[col].clip(lower=0)
+        ax.bar(m + 0.2, -out, 0.4, bottom=bottom, label=label, color=colour)
+        bottom = bottom - out
+    ax.axhline(0, color="0.3", lw=0.8)
+    ax.set_xticks(range(1, 13))
+    ax.set_xlabel("Month")
+    ax.set_ylabel("Heat [kWh]")
+    ax.legend(ncol=4, fontsize=8, frameon=False, loc="lower left")
+    ax.set_title(f"{res.project}: monthly heat balance (gains up, losses down; hatched = heat entering through an element)",
+                 loc="left", fontsize=10)
+    ax.grid(alpha=0.3, axis="y")
+    fig.tight_layout()
+    fig.savefig(path, dpi=150)
+
+
 def main() -> None:
     proj = fn.load(HERE / "office_floor.json")
     OUT.mkdir(exist_ok=True)
     fn.design_conditions.from_epw(proj.weather.epw_path).to_ddy(OUT / "design_days.ddy")
-    res = fn.run(proj)  # sizes capacities first (no capacities in the example)
+    res = fn.run(proj)  # sizes capacities first (the example gives none)
     res.to_csv(OUT)
     res.sizing.summary().to_csv(OUT / "sizing.csv")
     plot_weeks(res, OUT / "fig_1_office_floor_weeks.png")
     plot_sizing(res, proj, OUT / "fig_2_office_floor_sizing.png")
+    plot_balance(res, OUT / "fig_3_office_floor_heat_balance.png")
     summary = res.summary()
     (OUT / "summary.json").write_text(json.dumps(summary, indent=2, default=float))
     print(json.dumps({k: v for k, v in summary.items() if k != "zones"}, indent=2, default=float))

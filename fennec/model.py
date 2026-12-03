@@ -29,30 +29,32 @@ def _check_24(values: list[float], name: str) -> list[float]:
 # --------------------------------------------------------------------------
 
 class DayProfile(_Base):
-    """24 hourly fractions (hour 0 = 00:00-01:00) for two day types.
+    """24 hourly fractions (hour 0 = 00:00-01:00) per day type.
 
-    ``weekend`` is applied on Saturdays, Sundays and public holidays of
-    ``site.country``. (pyBuildingEnergy supports two day types only.)
+    ``sunday`` also applies on public holidays of ``site.country``.
+    ``saturday`` defaults to ``sunday`` when omitted.
     """
 
     weekday: list[float]
-    weekend: list[float]
+    saturday: list[float] | None = None
+    sunday: list[float]
 
-    @field_validator("weekday", "weekend")
+    @field_validator("weekday", "saturday", "sunday")
     @classmethod
     def _len24(cls, v, info):
-        return _check_24(v, info.field_name)
+        return v if v is None else _check_24(v, info.field_name)
+
+    def day(self, kind: str) -> list[float]:
+        if kind == "saturday":
+            return self.saturday if self.saturday is not None else self.sunday
+        return getattr(self, kind)
 
 
 class UseProfile(_Base):
     """Occupancy, internal loads and operating schedules of a zone."""
 
     name: str
-    building_type_class: str = Field(
-        "Office",
-        description="pyBuildingEnergy / EN 16798-1 use class; only a fallback, "
-        "all loads below override it.",
-    )
+    source: str = Field("", description="where the values come from")
     occupant_density_m2_per_person: float = Field(gt=0)
     sensible_gain_W_per_person: float = Field(ge=0)
     lighting_W_m2: float = Field(ge=0)
@@ -73,15 +75,13 @@ class UseProfile(_Base):
 # Constructions and surfaces
 # --------------------------------------------------------------------------
 
-MassPosition = Literal["inside", "outside", "inside_and_outside", "distributed", "middle"]
-
-
 class OpaqueConstruction(_Base):
     name: str
     u_W_m2K: float = Field(gt=0)
-    areal_heat_capacity_J_m2K: float = Field(gt=0)
+    areal_heat_capacity_J_m2K: float = Field(
+        gt=0, description="internal areal heat capacity kappa_m (ISO 13790 / ISO 13786), room side"
+    )
     solar_absorptance: float = Field(0.6, ge=0, le=1)
-    mass_position: MassPosition = "inside"
 
 
 class WindowConstruction(_Base):
@@ -91,11 +91,18 @@ class WindowConstruction(_Base):
     frame_fraction: float = Field(0.25, ge=0, lt=1)
 
 
+class MovableShading(_Base):
+    """Blind or screen closed when the irradiance on the window exceeds a threshold."""
+
+    g_value_with_shading: float = Field(gt=0, le=1, description="total g of glazing + shading")
+    threshold_W_m2: float = Field(200.0, ge=0)
+
+
 class Window(_Base):
     construction: str
     area_m2: float = Field(gt=0, description="incl. frame")
-    height_m: float | None = Field(None, gt=0)
-    width_m: float | None = Field(None, gt=0)
+    fixed_shading_factor: float = Field(1.0, gt=0, le=1, description="overhangs, fins, horizon (F_sh,ob)")
+    movable_shading: MovableShading | None = None
 
 
 Boundary = Literal["outdoors", "ground", "adiabatic"]
@@ -135,6 +142,13 @@ class Surface(_Base):
 # --------------------------------------------------------------------------
 
 class Setpoints(_Base):
+    """Setpoints and the temperature they apply to.
+
+    ``control`` = "air" (ISO 13790 default) or "operative" (0.3 air + 0.7
+    surface node). Unmet hours are counted on the same temperature.
+    """
+
+    control: Literal["air", "operative"] = "air"
     heating_C: float = 20.0
     heating_setback_C: float = 16.0
     cooling_C: float = 26.0
@@ -148,38 +162,46 @@ class Setpoints(_Base):
 
 
 class MechanicalVentilation(_Base):
-    """Balanced air handling unit (EN 16798-5-1 in pyBuildingEnergy)."""
+    """Balanced mechanical ventilation with heat recovery.
+
+    Airflow follows the use profile's ventilation schedule. With
+    ``summer_bypass``, heat recovery is off when the outdoor air is warmer
+    than the heating setpoint (no recovery wanted then).
+    """
 
     airflow_m3_h_m2: float = Field(gt=0, description="design outdoor airflow per m2 floor")
     heat_recovery_efficiency: float = Field(0.75, ge=0, lt=1)
-    supply_temperature_C: float = Field(19.0, description="fixed supply setpoint after coils")
-    cooling_coil: bool = False
+    summer_bypass: bool = True
     supply_fan_W_per_m3_s: float = Field(1200.0, ge=0)
     extract_fan_W_per_m3_s: float = Field(900.0, ge=0)
 
 
 class HeatPump(_Base):
-    """Reversible heat pump (EN 15316-4-2 in pyBuildingEnergy).
+    """Heat pump for heating and (optionally) cooling.
 
-    Performance maps default to pyBuildingEnergy's reference example maps
-    (illustrative values, not product data). Capacities are scaled to the
-    zone's peak load times ``sizing_margin``.
+    COP = carnot_efficiency x T_hot / (T_hot - T_cold), temperatures in K,
+    capped at ``max_cop``; T_hot is raised and T_cold lowered by ``approach_K``. Heating: T_cold = source (outdoor air, or ground),
+    T_hot = supply temperature, varying linearly from
+    ``heating_supply_at_design_C`` at the design outdoor temperature to
+    ``heating_supply_at_mild_C`` at ``mild_outdoor_C``. Cooling (EER):
+    T_cold = ``cooling_supply_C``, T_hot = outdoor air (or ground).
     """
 
     source_type: Literal["air", "ground"] = "air"
-    heating_performance_map: list[dict] | None = None
-    cooling_performance_map: list[dict] | None = None
-    cooling: bool = True
-    sizing_margin: float = Field(1.1, gt=0)
+    carnot_efficiency: float = Field(0.45, gt=0, le=1)
+    approach_K: float = Field(5.0, ge=0, description="temperature difference at each heat exchanger")
+    max_cop: float = Field(8.0, gt=1)
+    heating_supply_at_design_C: float = 35.0
+    heating_supply_at_mild_C: float = 25.0
+    mild_outdoor_C: float = 15.0
     design_outdoor_temperature_C: float | None = Field(
         None, description="defaults to the heating design temperature (99.6 % from the weather file)"
     )
-    heating_sink_temp_at_design_C: float = 35.0
-    heating_sink_temp_at_cutoff_C: float = 25.0
-    heating_cutoff_temperature_C: float = 15.0
-    cooling_sink_temperature_C: float = 18.0
-    bin_width_C: float = Field(1.0, gt=0)
-    extra: dict = Field(default_factory=dict, description="passed through to pyBuildingEnergy")
+    cooling: bool = True
+    cooling_supply_C: float = 16.0
+    ground_temperature_C: float | None = Field(
+        None, description="ground source temperature; defaults to the annual mean outdoor temperature"
+    )
 
 
 class Capacity(_Base):
@@ -240,6 +262,9 @@ class Site(_Base):
         min_length=2, max_length=2,
         description="ISO 3166-1 alpha-2, sets the public-holiday calendar",
     )
+    subdivision: str | None = Field(
+        None, description="state/canton code for regional holidays, e.g. 'ZH' (Swiss holidays are cantonal)"
+    )
 
 
 class Weather(_Base):
@@ -257,11 +282,11 @@ class SizingSettings(_Base):
     unmet_hours_heating: float = Field(150, ge=0)
     unmet_hours_cooling: float = Field(150, ge=0)
     tolerance_K: float = Field(1.0, gt=0)
-    relative_precision: float = Field(0.05, gt=0, lt=0.5)
+    relative_precision: float = Field(0.02, gt=0, lt=0.5)
     heating_design_temperature_C: float | None = Field(
         None, description="overrides the 99.6 % value computed from the weather file"
     )
-    max_runs: int = Field(14, ge=3)
+    max_runs: int = Field(30, ge=3)
 
 
 class RunSettings(_Base):
