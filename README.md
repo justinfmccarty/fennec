@@ -65,6 +65,17 @@ variants = [sz.apply(v) for v in variants]
 results = fn.run_batch(variants)
 ```
 
+## Web app
+
+A browser front end for a box building (length x width x floors, window ratio per facade, U-values, use profile, systems, operating hours): monthly needs, electricity by end use, load duration, heat balance, sized capacities, and side-by-side variants. Results download as hourly CSV or as the full FENNEC JSON model.
+
+```bash
+pip install "fennec[app]"
+fennec-app                      # http://127.0.0.1:8000
+```
+
+Server deployment (systemd + nginx): `deploy/README.md`.
+
 ## Input format
 
 A project has a site (`country`, optional `subdivision` such as a Swiss canton, for public holidays), an EPW weather file, libraries of constructions and use profiles, and one or more zones. Zones are thermally uncoupled. Each zone has surfaces given as **gross** area with their windows attached; FENNEC subtracts the window area. Surfaces between zones are entered as `adiabatic` (they still count as thermal mass). The full schema: `fennec.io.json_schema()`.

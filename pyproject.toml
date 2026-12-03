@@ -20,10 +20,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "matplotlib>=3.8"]
+dev = ["pytest>=8", "matplotlib>=3.8", "httpx>=0.27"]
+# web app (fennec-app)
+app = ["fastapi>=0.110", "uvicorn[standard]>=0.29", "python-multipart>=0.0.9"]
 # comparison with EN ISO 52016-1 (tools/compare_pbe.py), development only
 compare = ["pybuildingenergy==2.3.0"]
 parquet = ["pyarrow>=15"]
+
+[project.scripts]
+fennec-app = "fennec.app.server:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["fennec"]

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FENNEC — early-design loads and system sizes</title>
+  <link rel="stylesheet" href="static/app.css">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23000'/%3E%3Crect x='5' y='5' width='6' height='6' fill='%23e3000f'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="bar">
+  <div class="grid">
+    <div class="wordmark">FENNEC<span>.</span></div>
+    <div class="tagline">Hourly heating, cooling and electricity demand with system sizes, from a few building inputs. For teaching and pre-design.</div>
+    <nav>
+      <button data-view="model" class="active">Model</button>
+      <button data-view="compare">Compare <span id="nvar"></span></button>
+      <button data-view="method">Method</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+<!-- ================= MODEL ================= -->
+<div class="grid view active" id="view-model">
+  <form class="inputs" id="form" autocomplete="off">
+    <section class="section">
+      <header><span class="no">01</span><h2>Site and weather</h2></header>
+      <div class="fields">
+        <div class="f w4"><label for="weather">Weather file <span class="unit">EPW</span></label>
+          <select id="weather"></select></div>
+        <div class="f w4"><label for="upload">Or upload an EPW</label>
+          <input type="file" id="upload" accept=".epw"></div>
+        <div class="f w1"><label for="latitude">Lat</label><input type="number" step="0.001" id="latitude" required></div>
+        <div class="f w1"><label for="longitude">Lon</label><input type="number" step="0.001" id="longitude" required></div>
+        <div class="f w1"><label for="country">Country <span class="unit">ISO 2</span></label><input id="country" maxlength="2" required></div>
+        <div class="f w1"><label for="subdivision">Region</label><input id="subdivision" maxlength="8" placeholder="e.g. ZH"></div>
+        <p class="hint" id="weather-info"></p>
+      </div>
+    </section>
+
+    <section class="section">
+      <header><span class="no">02</span><h2>Building</h2><span class="aside">one zone</span></header>
+      <div class="fields">
+        <div class="f w4"><label for="name">Name</label><input id="name" value="Variant A"></div>
+        <div class="f w1"><label for="length_m">Length <span class="unit">m</span></label><input type="number" id="length_m" min="2" step="0.5"></div>
+        <div class="f w1"><label for="width_m">Width <span class="unit">m</span></label><input type="number" id="width_m" min="2" step="0.5"></div>
+        <div class="f w1"><label for="floors">Floors</label><input type="number" id="floors" min="1" max="60" step="1"></div>
+        <div class="f w1"><label for="floor_height_m">Storey <span class="unit">m</span></label><input type="number" id="floor_height_m" min="2.2" step="0.1"></div>
+        <div class="f w1"><label for="rotation_deg">Rotation <span class="unit">°</span></label><input type="number" id="rotation_deg" min="-180" max="180" step="5"></div>
+        <div class="f w3"><label for="ground">Lowest floor</label>
+          <select id="ground"><option value="on_grade">On grade (ISO 13370)</option><option value="raised">Raised, over outdoor air</option></select></div>
+        <div class="f w1"><label for="wwr_N">WWR N <span class="unit">%</span></label><input type="number" id="wwr_N" min="0" max="90" step="5"></div>
+        <div class="f w1"><label for="wwr_E">WWR E <span class="unit">%</span></label><input type="number" id="wwr_E" min="0" max="90" step="5"></div>
+        <div class="f w1"><label for="wwr_S">WWR S <span class="unit">%</span></label><input type="number" id="wwr_S" min="0" max="90" step="5"></div>
+        <div class="f w1"><label for="wwr_W">WWR W <span class="unit">%</span></label><input type="number" id="wwr_W" min="0" max="90" step="5"></div>
+        <div class="f"><label for="shading_factor">Fixed shading <span class="unit">F_sh 0–1</span></label><input type="number" id="shading_factor" min="0.1" max="1" step="0.05"></div>
+        <div class="f check"><input type="checkbox" id="blinds"><label for="blinds">Movable blinds</label></div>
+        <div class="sketch" id="sketch"></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <header><span class="no">03</span><h2>Envelope</h2></header>
+      <div class="fields">
+        <div class="f w4"><label for="preset">Preset</label><select id="preset"></select></div>
+        <div class="f w1"><label for="u_wall">U wall</label><input type="number" id="u_wall" min="0.05" step="0.01"></div>
+        <div class="f w1"><label for="u_roof">U roof</label><input type="number" id="u_roof" min="0.05" step="0.01"></div>
+        <div class="f w1"><label for="u_floor">U floor</label><input type="number" id="u_floor" min="0.05" step="0.01"></div>
+        <div class="f w1"><label for="u_window">U window</label><input type="number" id="u_window" min="0.3" step="0.05"></div>
+        <div class="f w1"><label for="g_window">g-value</label><input type="number" id="g_window" min="0.05" max="1" step="0.01"></div>
+        <div class="f"><label for="mass">Thermal mass</label>
+          <select id="mass"><option value="light">Light</option><option value="medium">Medium</option><option value="heavy">Heavy</option></select></div>
+        <div class="f w1"><label for="infiltration_ach">Infiltr. <span class="unit">1/h</span></label><input type="number" id="infiltration_ach" min="0" step="0.05"></div>
+        <p class="hint">U-values in W/m²K. Infiltration: the value while the HVAC runs.</p>
+      </div>
+    </section>
+
+    <section class="section">
+      <header><span class="no">04</span><h2>Use</h2></header>
+      <div class="fields">
+        <div class="f"><label for="library">Library</label><select id="library"></select></div>
+        <div class="f"><label for="use_type">Use type</label><select id="use_type"></select></div>
+        <div class="f w1"><label for="heating_C">Heat <span class="unit">°C</span></label><input type="number" id="heating_C" step="0.5"></div>
+        <div class="f w1"><label for="cooling_C">Cool <span class="unit">°C</span></label><input type="number" id="cooling_C" step="0.5"></div>
+        <div class="f check"><input type="checkbox" id="own_hours"><label for="own_hours">Set operating hours</label></div>
+        <div class="f w1 hrs"><label for="weekday_start">Mon–Fri from</label><input type="number" id="weekday_start" min="0" max="23"></div>
+        <div class="f w1 hrs"><label for="weekday_end">to</label><input type="number" id="weekday_end" min="1" max="24"></div>
+        <div class="f check hrs"><input type="checkbox" id="saturday"><label for="saturday">Saturday</label></div>
+        <div class="f w1 hrs"><label for="saturday_start">Sat from</label><input type="number" id="saturday_start" min="0" max="23"></div>
+        <div class="f w1 hrs"><label for="saturday_end">to</label><input type="number" id="saturday_end" min="1" max="24"></div>
+        <div class="f check hrs"><input type="checkbox" id="sunday"><label for="sunday">Sunday (as Mon–Fri)</label></div>
+        <p class="hint" id="profile-info"></p>
+      </div>
+    </section>
+
+    <section class="section">
+      <header><span class="no">05</span><h2>Systems</h2></header>
+      <div class="fields">
+        <div class="f w4"><label for="air_system">Air system</label>
+          <select id="air_system">
+            <option value="dedicated_outdoor_air">Outdoor air only — rooms heated/cooled by water (radiant, radiators, fan coils)</option>
+            <option value="all_air">All-air VAV — supply air heats and cools, terminal reheat</option>
+          </select></div>
+        <div class="f"><label for="heating">Heating</label>
+          <select id="heating">
+            <option value="heat_pump_air">Heat pump, air source</option><option value="heat_pump_ground">Heat pump, ground source</option>
+            <option value="gas_boiler">Gas boiler</option><option value="district_heating">District heating</option>
+            <option value="direct_electric">Direct electric</option></select></div>
+        <div class="f"><label for="emitters">Emitters</label>
+          <select id="emitters">
+            <option value="underfloor">Underfloor</option><option value="low_temperature_radiators">LT radiators</option>
+            <option value="radiators">Radiators</option><option value="fan_coils">Fan coils</option></select></div>
+        <div class="f"><label for="cooling">Cooling</label>
+          <select id="cooling">
+            <option value="chiller_air">Chiller, air-cooled</option><option value="chiller_water">Chiller, water-cooled</option>
+            <option value="district_cooling">District cooling</option><option value="none">None</option></select></div>
+        <div class="f w1"><label for="ventilation_m3_h_m2">OA <span class="unit">m³/h·m²</span></label><input type="number" id="ventilation_m3_h_m2" min="0" step="0.1"></div>
+        <div class="f w1"><label for="heat_recovery">HR <span class="unit">%</span></label><input type="number" id="heat_recovery" min="0" max="95" step="5"></div>
+        <div class="f allair"><label for="supply_airflow_m3_h_m2">Supply <span class="unit">m³/h·m²</span></label><input type="number" id="supply_airflow_m3_h_m2" min="1" step="0.5"></div>
+        <div class="f allair"><label for="minimum_flow_fraction">VAV min. <span class="unit">%</span></label><input type="number" id="minimum_flow_fraction" min="5" max="100" step="5"></div>
+        <div class="f check"><input type="checkbox" id="dhw"><label for="dhw">Domestic hot water</label></div>
+        <p class="hint">Capacities are sized automatically: the smallest that keeps occupied unmet hours within 150 h heating + 150 h cooling.</p>
+      </div>
+    </section>
+
+    <button type="submit" class="primary" id="run">Run</button>
+    <div id="error" class="error hidden"></div>
+  </form>
+
+  <div class="outputs" id="outputs">
+    <div class="empty" id="empty">Set up the building on the left and press <b>Run</b>. A run takes about a second.</div>
+    <div id="results" class="hidden"></div>
+  </div>
+</div>
+
+<!-- ================= COMPARE ================= -->
+<div class="grid view" id="view-compare">
+  <div class="full" style="padding:24px 0 64px">
+    <section class="section">
+      <header><span class="no">—</span><h2>Variants</h2><span class="aside">first variant = baseline; differences in %</span></header>
+      <div id="compare"></div>
+    </section>
+  </div>
+</div>
+
+<!-- ================= METHOD ================= -->
+<div class="grid view" id="view-method">
+  <div class="prose" id="method"></div>
+</div>
+</main>
+
+<footer><div class="grid">
+  <div>FENNEC <span id="version"></span> · MIT licence · ETH Zürich, Architecture and Building Systems</div>
+  <div style="text-align:right"><a href="api/docs">API</a></div>
+</div></footer>
+<script src="static/app.js"></script>
+</body>
+</html>
