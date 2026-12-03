@@ -10,7 +10,7 @@ The zone is a network of five conductances and one heat capacity:
 
 theta_air  internal air temperature        theta_s  central (surface) node
 theta_m    thermal mass temperature        theta_e  outdoor air
-theta_sup  supply air temperature (here theta_e; heat recovery is in H_ve)
+theta_sup  supply air temperature (outdoor air unless given; heat recovery is in H_ve)
 
 Heating/cooling (Phi_HC) is delivered to the air node and controlled on air
 temperature (ISO 13790 Annex C) or, optionally, on operative temperature,
@@ -73,6 +73,9 @@ class ZoneInputs:
     phi_H_max: float           # heating capacity (>= 0)
     phi_C_max: float           # cooling capacity (>= 0)
     control: str = "air"       # "air" or "operative": temperature held at the setpoint
+    theta_sup: np.ndarray | None = None   # supply air temperature of H_ve; None = theta_e
+    theta_em: np.ndarray | None = None    # boundary temperature of H_tr_em (outdoor air and
+                                          # ground, conductance-weighted); None = theta_e
 
 
 def gain_split(p: ZoneParameters, phi_int: np.ndarray, phi_sol: np.ndarray):
@@ -91,6 +94,8 @@ def simulate(p: ZoneParameters, x: ZoneInputs, theta_m0: float = 20.0, warmup_ho
     idx = np.r_[np.arange(n - warmup_hours, n), np.arange(n)] if warmup_hours else np.arange(n)
 
     te = x.theta_e[idx]
+    tsup = (x.theta_e if x.theta_sup is None else x.theta_sup)[idx]
+    tem = (x.theta_e if x.theta_em is None else x.theta_em)[idx]
     hve = np.maximum(x.H_ve[idx], H_VE_MIN)
     phi_ia, phi_st, phi_m = gain_split(p, x.phi_int[idx], x.phi_sol[idx])
     th_set, tc_set = x.theta_H_set[idx], x.theta_C_set[idx]
@@ -111,14 +116,13 @@ def simulate(p: ZoneParameters, x: ZoneInputs, theta_m0: float = 20.0, warmup_ho
         den_m = cm + 0.5 * (h_tr_3 + h_em)
 
         def state(phi_hc: float):
-            # supply temperature = outdoor (heat recovery is inside H_ve)
-            phi_mtot = (phi_m[t] + h_em * te[t] + h_tr_3 * (phi_st[t] + h_w * te[t]
-                        + h_tr_1 * ((phi_ia[t] + phi_hc) / hve[t] + te[t])) / h_tr_2)
+            phi_mtot = (phi_m[t] + h_em * tem[t] + h_tr_3 * (phi_st[t] + h_w * te[t]
+                        + h_tr_1 * ((phi_ia[t] + phi_hc) / hve[t] + tsup[t])) / h_tr_2)
             th_m_t = (theta_m_prev * (cm - 0.5 * (h_tr_3 + h_em)) + phi_mtot) / den_m
             th_m = 0.5 * (th_m_t + theta_m_prev)
             th_s = (h_ms * th_m + phi_st[t] + h_w * te[t]
-                    + h_tr_1 * (te[t] + (phi_ia[t] + phi_hc) / hve[t])) / (h_ms + h_w + h_tr_1)
-            th_air = (h_is * th_s + hve[t] * te[t] + phi_ia[t] + phi_hc) / (h_is + hve[t])
+                    + h_tr_1 * (tsup[t] + (phi_ia[t] + phi_hc) / hve[t])) / (h_ms + h_w + h_tr_1)
+            th_air = (h_is * th_s + hve[t] * tsup[t] + phi_ia[t] + phi_hc) / (h_is + hve[t])
             return th_air, th_s, th_m, th_m_t
 
         # control (Annex C): free-floating first, then the power that reaches the setpoint
@@ -153,11 +157,11 @@ def simulate(p: ZoneParameters, x: ZoneInputs, theta_m0: float = 20.0, warmup_ho
     hve_keep = np.maximum(x.H_ve, H_VE_MIN)
     res["gain_internal_W"] = x.phi_int
     res["gain_solar_W"] = x.phi_sol
-    res["loss_ventilation_W"] = hve_keep * (res["theta_air"] - x.theta_e)
+    res["loss_ventilation_W"] = hve_keep * (res["theta_air"] - (x.theta_e if x.theta_sup is None else x.theta_sup))
     # the gain split sends a fraction H_tr_w / (9.1 A_t) of the non-air gains straight
     # out through the windows (it reaches no node); counted here as window loss
     direct = p.H_tr_w / (H_MS * p.A_t) * (0.5 * x.phi_int + x.phi_sol)
     res["loss_windows_W"] = h_w * (res["theta_s"] - x.theta_e) + direct
-    res["loss_opaque_W"] = h_em * (res["theta_m"] - x.theta_e)
+    res["loss_opaque_W"] = h_em * (res["theta_m"] - (x.theta_e if x.theta_em is None else x.theta_em))
     res["storage_W"] = p.C_m / 3600.0 * (res["theta_m_t"].to_numpy() - th_m_prev_series)
     return res.drop(columns=["theta_m_t", "phi_hc"])

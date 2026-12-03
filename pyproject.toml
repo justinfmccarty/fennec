@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "fennec"
-version = "0.2.0.dev0"
+version = "0.3.0.dev0"
 description = "Transparent early-design tool: hourly and monthly heating, cooling and electricity demand plus system sizes (ISO 13790 5R1C), for teaching and pre-design."
 readme = "README.md"
 requires-python = ">=3.11"

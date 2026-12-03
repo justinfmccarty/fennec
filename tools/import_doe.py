@@ -19,13 +19,30 @@ Choices (FENNEC):
   than to the setback count as "on".
 * Sensible heat per person: 70 W (the data gives activity levels only).
 * Mechanical ventilation: per person + per area rates (ASHRAE 62.1 values in
-  the data), running while occupied.
+  the data), running while occupied and the HVAC is in occupied mode (heating or
+  cooling setpoint "on"), closed in the first hour of each occupied-mode period
+  (warm-up), as the prototypes' outdoor-air dampers do.
+* Domestic hot water: litres per person and day = service water heating peak
+  flow per area x the sum of the weekday SWH schedule x m2 per person (the
+  draw is then spread by FENNEC over occupied hours); space types without
+  SWH data get 0.
 * Units: W/ft2 x 10.7639 -> W/m2; people per 1000 ft2 -> m2/person;
-  cfm/ft2 x 18.288 -> m3/h per m2.
+  cfm/ft2 x 18.288 -> m3/h per m2; gal/h per ft2 x 3.78541 / 0.0929 -> L/h per m2.
 """
 
 import json
 import sys
+
+
+def ventilation_profile(occ: dict, heat: dict, cool: dict) -> dict:
+    """On (1) while occupied and the HVAC is in occupied mode, else 0; closed in the
+    first hour of each occupied-mode period (morning warm-up / cool-down with the
+    outdoor-air dampers shut, as in the prototypes)."""
+    out = {}
+    for k, d in occ.items():
+        hvac = [h > 0 or c > 0 for h, c in zip(heat[k], cool[k])]
+        out[k] = [1.0 if o > 0 and on and hvac[i - 1] else 0.0 for i, (o, on) in enumerate(zip(d, hvac))]
+    return out
 from datetime import date
 from pathlib import Path
 
@@ -33,6 +50,7 @@ OUT = Path(__file__).parents[1] / "fennec" / "profiles" / "doe_90_1_2019.json"
 FT2_M2 = 0.09290304
 W_FT2 = 1 / FT2_M2
 CFM_FT2 = 0.00047194745 * 3600 / FT2_M2          # m3/h per m2
+GAL_L = 3.785411784
 
 PICK = {
     "SmallOffice": ("Office", "WholeBuilding - Sm Office"),
@@ -114,6 +132,11 @@ def main(oss: Path, ref: str):
             continue
         m2_per_person = 1000 * FT2_M2 / density
         vent = ((r.get("ventilation_per_person") or 0.0) * density / 1000 + (r.get("ventilation_per_area") or 0.0)) * CFM_FT2
+        dhw = 0.0
+        if r.get("service_water_heating_peak_flow_per_area") and r.get("service_water_heating_schedule"):
+            swh, _ = profile(sched, r["service_water_heating_schedule"])
+            l_m2_day = r["service_water_heating_peak_flow_per_area"] * GAL_L / FT2_M2 * sum(swh["weekday"])
+            dhw = round(l_m2_day * m2_per_person, 2)
         notes = []
         if key in SETPOINT_OVERRIDE:
             notes.append("setpoints from the prototype's building schedules ({}, {})".format(*SETPOINT_OVERRIDE[key]))
@@ -132,11 +155,11 @@ def main(oss: Path, ref: str):
                 "equipment_W_m2": round(r["electric_equipment_per_area"] * W_FT2, 3),
                 "occupancy": occ, "lighting": light, "equipment": equip,
                 "heating": h_prof, "cooling": c_prof,
-                "ventilation": {k: [1.0 if v > 0 else 0.0 for v in d] for k, d in occ.items()},
+                "ventilation": ventilation_profile(occ, h_prof, c_prof),
             },
             "setpoints": {"heating_C": h_on, "heating_setback_C": h_back, "cooling_C": c_on, "cooling_setback_C": c_back},
             "ventilation_airflow_m3_h_m2": round(vent, 4),
-            "dhw_L_per_person_day": 0.0,
+            "dhw_L_per_person_day": dhw,
             "notes": notes,
         }
     lib = {

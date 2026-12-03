@@ -9,6 +9,7 @@ def test_shape_and_no_nans(result):
     h = result.hourly
     assert len(h) == 8760 and h.index[0].year == 2025
     assert not h.isna().any().any()
+    assert (h.filter(like="Q_") >= -1e-9).all().all()
     assert (h.filter(like="E_") >= -1e-12).all().all()
 
 
@@ -28,9 +29,14 @@ def test_electricity_by_end_use(project, result):
     assert z.loc["2025-01-08 10:00", "E_light_kWh"] == pytest.approx(lpd * a * 1.0 / 1000)   # Wednesday
     assert z.loc["2025-01-04 10:00", "E_light_kWh"] == pytest.approx(lpd * a * 0.1 / 1000)   # Saturday
     assert z.loc["2025-12-25 10:00", "E_light_kWh"] == pytest.approx(lpd * a * 0.1 / 1000)   # Christmas (IT)
-    assert np.allclose(z["E_heat_kWh"], z["Q_H_kWh"] / z["heating_efficiency"])
-    assert np.allclose(z["E_cool_kWh"], z["Q_C_kWh"] / z["cooling_efficiency"])
-    total = z[["E_heat_kWh", "E_cool_kWh", "E_fans_kWh", "E_light_kWh", "E_equip_kWh"]].sum(axis=1)
+    # dedicated outdoor air: the heating plant delivers the zone's need; cooling adds the latent load
+    assert np.allclose(z["Q_H_sys_kWh"], z["Q_H_kWh"])
+    assert np.allclose(z["Q_C_sys_kWh"], z["Q_C_kWh"] + z["Q_C_latent_kWh"])
+    assert np.allclose(z["E_heat_kWh"], z["Q_H_sys_kWh"] / z["heating_efficiency"])
+    c = z["Q_C_sys_kWh"] > 0
+    assert np.allclose(z.loc[c, "E_cool_kWh"], z.loc[c, "Q_C_sys_kWh"] / z.loc[c, "cooling_efficiency"])
+    total = z[["E_heat_kWh", "E_cool_kWh", "E_dhw_kWh", "E_fans_kWh", "E_pumps_kWh", "E_aux_kWh",
+               "E_light_kWh", "E_equip_kWh"]].sum(axis=1)
     assert np.allclose(total, z["E_total_kWh"])
 
 
@@ -45,7 +51,8 @@ def test_summary_and_notes(result):
     s = result.summary()
     assert s["method"].startswith("ISO 13790")
     assert any("29 February" in n for n in s["zones"]["floor"]["notes"])
-    assert set(s["electricity_kWh"]) == {"heat", "cool", "fans", "light", "equip", "total"}
+    assert set(s["electricity_kWh"]) == {"heat", "cool", "dhw", "fans", "pumps", "aux", "light", "equip", "total"}
+    assert "humidification" in s["not_modelled"]
 
 
 def test_fixed_capacity_runs_once(project):
@@ -81,8 +88,8 @@ def test_non_electric_carriers(project):
     z = r.zones["floor"]
     assert z["E_heat_kWh"].sum() == 0 and z["E_cool_kWh"].sum() == 0
     fe = r.final_energy()
-    assert fe["natural_gas"] == pytest.approx(z["Q_H_kWh"].sum() / 0.9)
-    assert fe["district_cold"] == pytest.approx(z["Q_C_kWh"].sum())
+    assert fe["natural_gas"] == pytest.approx((z["Q_H_sys_kWh"].sum() + z["Q_DHW_kWh"].sum()) / 0.9)
+    assert fe["district_cold"] == pytest.approx(z["Q_C_sys_kWh"].sum())
     assert fe["electricity"] == pytest.approx(z["E_total_kWh"].sum())
 
 

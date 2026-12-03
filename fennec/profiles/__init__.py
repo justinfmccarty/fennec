@@ -9,6 +9,7 @@ loads (NREL openstudio-standards, BSD-3 style).
     profiles.available()                       # {"CEA-CH": [...], ...}
     p = profiles.get("CEA-CH", "OFFICE")
     p.use_profile, p.setpoints, p.ventilation_airflow_m3_h_m2
+    p.use_profile.dhw_L_per_person_day        # also on the library profile
 """
 
 from __future__ import annotations
@@ -58,7 +59,8 @@ def get(library: str, use_type: str) -> LibraryProfile:
         raise KeyError(f"{use_type!r} not in {library}" + (f" ({why})" if why else
                        f"; available: {sorted(lib['profiles'])}"))
     p = lib["profiles"][use_type]
+    use = UseProfile.model_validate({**p["use_profile"], "dhw_L_per_person_day": p["dhw_L_per_person_day"]})
     return LibraryProfile(
-        library, use_type, UseProfile.model_validate(p["use_profile"]),
+        library, use_type, use,
         Setpoints.model_validate(p["setpoints"]), p["ventilation_airflow_m3_h_m2"], p["dhw_L_per_person_day"],
     )

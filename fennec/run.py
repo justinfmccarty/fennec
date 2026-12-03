@@ -13,15 +13,22 @@ from .model import Project
 from .sizing import Sizing, design_conditions, needs_sizing, size
 
 ENERGY_COLUMNS = [
-    "Q_H_kWh", "Q_C_kWh",
-    "E_heat_kWh", "E_cool_kWh", "E_fans_kWh", "E_light_kWh", "E_equip_kWh", "E_total_kWh",
-    "F_heat_kWh", "F_cool_kWh",
+    "Q_H_kWh", "Q_C_kWh", "Q_C_latent_kWh", "Q_reheat_kWh", "Q_H_sys_kWh", "Q_C_sys_kWh", "Q_DHW_kWh",
+    "E_heat_kWh", "E_cool_kWh", "E_dhw_kWh", "E_fans_kWh", "E_pumps_kWh", "E_aux_kWh",
+    "E_light_kWh", "E_equip_kWh", "E_total_kWh",
+    "F_heat_kWh", "F_cool_kWh", "F_dhw_kWh",
 ]
 BALANCE_COLUMNS = [
     "gain_internal_kWh", "gain_solar_kWh", "Q_H_kWh", "Q_C_kWh",
     "loss_ventilation_kWh", "loss_windows_kWh", "loss_opaque_kWh", "storage_kWh",
 ]
-METHOD = "ISO 13790 simple hourly method (5R1C)"
+METHOD = "ISO 13790 simple hourly method (5R1C) with latent, all-air, hot-water and auxiliary loads"
+NOT_MODELLED = [
+    "humidification",
+    "process loads beyond the use profile's equipment power",
+    "part-load efficiency of generators (hourly COP/EER from temperatures only)",
+    "heat exchange between zones",
+]
 
 
 @dataclass
@@ -87,6 +94,10 @@ class Results:
             "floor_area_m2": self.floor_area_m2,
             "heating_need_kWh_m2": float(a["Q_H_kWh"] / self.floor_area_m2),
             "cooling_need_kWh_m2": float(a["Q_C_kWh"] / self.floor_area_m2),
+            "latent_cooling_kWh_m2": float(a["Q_C_latent_kWh"] / self.floor_area_m2),
+            "heating_plant_kWh_m2": float(a["Q_H_sys_kWh"] / self.floor_area_m2),
+            "cooling_plant_kWh_m2": float(a["Q_C_sys_kWh"] / self.floor_area_m2),
+            "dhw_kWh_m2": float(a["Q_DHW_kWh"] / self.floor_area_m2),
             "unmet_hours_heating": int(sum(i["unmet_hours_heating"] for i in self.info.values())),
             "unmet_hours_cooling": int(sum(i["unmet_hours_cooling"] for i in self.info.values())),
             "electricity_kWh": {k[2:-4]: float(a[k]) for k in ENERGY_COLUMNS if k.startswith("E_")},
@@ -95,6 +106,8 @@ class Results:
             "peak_electricity_kW": float(h["E_total_kWh"].max()),
             "peak_heating_kW": float(h["Q_H_kWh"].max()),
             "peak_cooling_kW": float(h["Q_C_kWh"].max()),
+            "peak_cooling_plant_kW": float(h["Q_C_sys_kWh"].max()),
+            "not_modelled": NOT_MODELLED,
             "zones": self.info,
             "sizing": None if self.sizing is None else self.sizing.summary().to_dict(orient="index"),
         }
@@ -138,7 +151,7 @@ def run(project: Project) -> Results:
         zr = simulate_zone(project, zone, (cap.heating_W, cap.cooling_W or 0.0))
         table = zone_results(project, zone, zr, t_design)
         zones[zone.name] = table
-        info[zone.name] = zone_info(zone, zr, table)
+        info[zone.name] = zone_info(zone, zr, table, project.sizing)
     area = sum(z.net_floor_area_m2 for z in project.zones)
     return Results(project.name, area, zones, info, sizing)
 
