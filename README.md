@@ -65,6 +65,17 @@ variants = [sz.apply(v) for v in variants]
 results = fn.run_batch(variants)
 ```
 
+## Web app
+
+A browser front end for a box building (length x width x floors, one zone or perimeter + core, window ratio per facade, U-values, use profile, systems, operating hours): monthly needs, electricity by end use, load duration, heat balance, sized capacities, per-zone results, and side-by-side variants (downloadable as JSON and CSV, and reopened from the JSON). Weather: search the 17,311 Climate.OneBuilding TMYx stations (the boundary-conditions list) by name or nearest to a location, or upload an EPW. Results download as hourly CSV or as the full FENNEC JSON model.
+
+```bash
+pip install "fennec[app]"
+fennec-app                      # http://127.0.0.1:8000
+```
+
+Server deployment (systemd + nginx): `deploy/README.md`.
+
 ## Input format
 
 A project has a site (`country`, optional `subdivision` such as a Swiss canton, for public holidays), an EPW weather file, libraries of constructions and use profiles, and one or more zones. Zones are thermally uncoupled. Each zone has surfaces given as **gross** area with their windows attached; FENNEC subtracts the window area. Surfaces between zones are entered as `adiabatic` (they still count as thermal mass). The full schema: `fennec.io.json_schema()`.
@@ -144,6 +155,10 @@ Humid-climate cooling passes. In the cold climate FENNEC's building runs cooler 
 ```bash
 pytest          # ~2 s, includes full-year runs and sizing
 ```
+
+## Data in `fennec/app/data`
+
+- `stations.csv.gz`: index of the 17,311 Climate.OneBuilding TMYx weather stations (open data, climate.onebuilding.org), via the boundary-conditions station list; see `fennec/app/data/README.md`.
 
 ## Data in `examples/weather`
 
