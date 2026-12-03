@@ -121,7 +121,7 @@ def size_zone(project: Project, zone: Zone) -> ZoneSizing:
     t_heat = st.heating_design_temperature_C if st.heating_design_temperature_C is not None else dc.heating_dry_bulb_C
     floor_h = heating_design_load_W(project, zone, t_heat)
     user = zone.systems.capacity
-    cooling_wanted = zone.systems.heat_pump.cooling
+    cooling_wanted = zone.systems.has_cooling
 
     trials: list[dict] = []
 
@@ -256,7 +256,7 @@ class Sizing:
 
 def needs_sizing(zone: Zone) -> bool:
     c = zone.systems.capacity
-    return c.heating_W is None or (c.cooling_W is None and zone.systems.heat_pump.cooling)
+    return c.heating_W is None or (c.cooling_W is None and zone.systems.has_cooling)
 
 
 def size(project: Project) -> Sizing:

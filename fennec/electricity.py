@@ -46,15 +46,20 @@ def simulate_zone(project: Project, zone: Zone, capacity_W: tuple[float, float])
 
 
 def zone_results(project: Project, zone: Zone, zr: ZoneRun, design_heating_C: float) -> pd.DataFrame:
-    """Hourly energy table of one zone (kWh per hour, temperatures in deg C)."""
+    """Hourly energy table of one zone (kWh per hour, temperatures in deg C).
+
+    E_* columns are electricity; F_heat / F_cool are non-electric final energy
+    (fuel, district heat or cold) of the heating / cooling system.
+    """
     from .sizing import unmet_flags
 
     use = project.use(zone.use_profile)
     h = zr.hourly
     a = zone.net_floor_area_m2
     te = h["theta_e"].to_numpy()
-    hp = zone.systems.heat_pump
-    t_design = hp.design_outdoor_temperature_C if hp.design_outdoor_temperature_C is not None else design_heating_C
+    sysm = zone.systems
+    w = load_weather(project.weather.epw_path, project.run.calendar_year)
+    rh = w.data["rh_pct"].to_numpy(dtype=float)
 
     out = pd.DataFrame(index=h.index)
     out["T_ext_C"] = te
@@ -62,11 +67,17 @@ def zone_results(project: Project, zone: Zone, zr: ZoneRun, design_heating_C: fl
     out["T_op_C"] = h["theta_op"]
     out["Q_H_kWh"] = h["Q_H_W"] * W_TO_KWH
     out["Q_C_kWh"] = h["Q_C_W"] * W_TO_KWH
-    out["COP_heating"] = systems.cop_heating(hp, te, t_design)
-    out["EER_cooling"] = systems.eer_cooling(hp, te)
-    out["E_heat_kWh"] = out["Q_H_kWh"] / out["COP_heating"]
-    out["E_cool_kWh"] = out["Q_C_kWh"] / out["EER_cooling"]
-    mv = zone.systems.ventilation
+    out["heating_efficiency"] = systems.heating_efficiency(sysm.heating, sysm.emitters, te, rh, design_heating_C)
+    out["cooling_efficiency"] = systems.cooling_efficiency(sysm.cooling, sysm.emitters, te)
+    final_h = out["Q_H_kWh"] / out["heating_efficiency"]
+    final_c = out["Q_C_kWh"] / out["cooling_efficiency"]
+    elec_h = systems.heating_carrier(sysm.heating) == "electricity"
+    elec_c = systems.cooling_carrier(sysm.cooling) == "electricity"
+    out["E_heat_kWh"] = final_h if elec_h else 0.0
+    out["E_cool_kWh"] = final_c if elec_c else 0.0
+    out["F_heat_kWh"] = 0.0 if elec_h else final_h
+    out["F_cool_kWh"] = 0.0 if elec_c else final_c
+    mv = sysm.ventilation
     sfp = (mv.supply_fan_W_per_m3_s + mv.extract_fan_W_per_m3_s) if mv is not None else 0.0
     out["E_fans_kWh"] = sfp * h["airflow_m3_h"] / 3600.0 * W_TO_KWH
     out["E_light_kWh"] = use.lighting_W_m2 * a * h["sched_lighting"] * W_TO_KWH
@@ -84,14 +95,27 @@ def zone_results(project: Project, zone: Zone, zr: ZoneRun, design_heating_C: fl
     return out
 
 
-def zone_info(zr: ZoneRun, table: pd.DataFrame) -> dict:
+def zone_info(zone: Zone, zr: ZoneRun, table: pd.DataFrame) -> dict:
+    sysm = zone.systems
     q_h, q_c = table["Q_H_kWh"].sum(), table["Q_C_kWh"].sum()
+    final_h = (table["E_heat_kWh"] + table["F_heat_kWh"]).sum()
+    final_c = (table["E_cool_kWh"] + table["F_cool_kWh"]).sum()
+    carriers: dict[str, float] = {"electricity": float(table["E_total_kWh"].sum())}
+    hc, cc = systems.heating_carrier(sysm.heating), systems.cooling_carrier(sysm.cooling)
+    if hc != "electricity":
+        carriers[hc] = carriers.get(hc, 0.0) + float(table["F_heat_kWh"].sum())
+    if cc not in (None, "electricity"):
+        carriers[cc] = carriers.get(cc, 0.0) + float(table["F_cool_kWh"].sum())
     return {
+        "heating_system": sysm.heating.type + (f" ({sysm.heating.source})" if hasattr(sysm.heating, "source") else ""),
+        "cooling_system": sysm.cooling.type + (f" ({sysm.cooling.sink})" if hasattr(sysm.cooling, "sink") else ""),
+        "emitters": {"heating": sysm.emitters.heating, "cooling": sysm.emitters.cooling},
         "capacity_W": {"heating": zr.capacity_W[0], "cooling": zr.capacity_W[1]},
         "unmet_hours_heating": int(table["unmet_heating"].sum()),
         "unmet_hours_cooling": int(table["unmet_cooling"].sum()),
         "overheating_hours_operative": int(table["overheating_op"].sum()),
-        "SPF_heating": float(q_h / table["E_heat_kWh"].sum()) if q_h > 0 else None,
-        "SEER_cooling": float(q_c / table["E_cool_kWh"].sum()) if q_c > 0 else None,
+        "seasonal_heating_efficiency": float(q_h / final_h) if q_h > 0 else None,
+        "seasonal_cooling_efficiency": float(q_c / final_c) if q_c > 0 else None,
+        "final_energy_kWh": carriers,
         "notes": zr.notes,
     }

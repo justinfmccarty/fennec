@@ -28,8 +28,8 @@ def test_electricity_by_end_use(project, result):
     assert z.loc["2025-01-08 10:00", "E_light_kWh"] == pytest.approx(lpd * a * 1.0 / 1000)   # Wednesday
     assert z.loc["2025-01-04 10:00", "E_light_kWh"] == pytest.approx(lpd * a * 0.1 / 1000)   # Saturday
     assert z.loc["2025-12-25 10:00", "E_light_kWh"] == pytest.approx(lpd * a * 0.1 / 1000)   # Christmas (IT)
-    assert np.allclose(z["E_heat_kWh"], z["Q_H_kWh"] / z["COP_heating"])
-    assert np.allclose(z["E_cool_kWh"], z["Q_C_kWh"] / z["EER_cooling"])
+    assert np.allclose(z["E_heat_kWh"], z["Q_H_kWh"] / z["heating_efficiency"])
+    assert np.allclose(z["E_cool_kWh"], z["Q_C_kWh"] / z["cooling_efficiency"])
     total = z[["E_heat_kWh", "E_cool_kWh", "E_fans_kWh", "E_light_kWh", "E_equip_kWh"]].sum(axis=1)
     assert np.allclose(total, z["E_total_kWh"])
 
@@ -70,3 +70,38 @@ def test_profile_libraries():
             profiles.get(lib, n)          # every stored profile validates
     with pytest.raises(KeyError, match="no occupants"):
         profiles.get("CEA-CH", "PARKING")
+
+
+def test_non_electric_carriers(project):
+    p = project.model_copy(deep=True)
+    from fennec.model import Boiler, DistrictCooling
+    p.zones[0].systems.heating = Boiler(fuel="natural_gas", efficiency=0.9)
+    p.zones[0].systems.cooling = DistrictCooling()
+    r = fn.run(p)
+    z = r.zones["floor"]
+    assert z["E_heat_kWh"].sum() == 0 and z["E_cool_kWh"].sum() == 0
+    fe = r.final_energy()
+    assert fe["natural_gas"] == pytest.approx(z["Q_H_kWh"].sum() / 0.9)
+    assert fe["district_cold"] == pytest.approx(z["Q_C_kWh"].sum())
+    assert fe["electricity"] == pytest.approx(z["E_total_kWh"].sum())
+
+
+def test_doe_library_units_and_days():
+    p = profiles.get("DOE-90.1-2019", "SmallOffice")
+    u = p.use_profile
+    assert u.lighting_W_m2 == pytest.approx(0.64 / 0.09290304, rel=1e-3)        # 0.64 W/ft2
+    assert u.occupant_density_m2_per_person == pytest.approx(92.90304 / 5.6, rel=1e-3)  # 5.6 people/1000 ft2
+    assert (p.setpoints.heating_C, p.setpoints.heating_setback_C) == (21.11, 15.56)
+    assert u.occupancy.weekday[10] > 0 and u.occupancy.sunday[10] == 0
+    assert "DOE-90.1-2019" in profiles.available()
+    assert profiles.skipped("DOE-90.1-2019") == {}
+
+
+def test_library_profile_runs(project):
+    p = project.model_copy(deep=True)
+    lib = profiles.get("DOE-90.1-2019", "MediumOffice")
+    p.use_profiles.append(lib.use_profile)
+    p.zones[0].use_profile = lib.use_profile.name
+    p.zones[0].setpoints = lib.setpoints
+    r = fn.run(p)
+    assert r.summary()["unmet_hours_cooling"] <= p.sizing.unmet_hours_cooling + 5

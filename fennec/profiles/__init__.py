@@ -2,6 +2,8 @@
 
 ``CEA-CH``, ``CEA-DE``, ``CEA-SG``: City Energy Analyst use types (MIT,
 ETH Zurich A/S); the Swiss set is derived from SIA 2024.
+``DOE-90.1-2019``: DOE prototype-building schedules with ASHRAE 90.1-2019
+loads (NREL openstudio-standards, BSD-3 style).
 
     from fennec import profiles
     profiles.available()                       # {"CEA-CH": [...], ...}
@@ -19,7 +21,8 @@ from pathlib import Path
 from ..model import Setpoints, UseProfile
 
 _DIR = Path(__file__).parent
-_FILES = {"CEA-CH": "cea_ch.json", "CEA-DE": "cea_de.json", "CEA-SG": "cea_sg.json"}
+_FILES = {"CEA-CH": "cea_ch.json", "CEA-DE": "cea_de.json", "CEA-SG": "cea_sg.json",
+          "DOE-90.1-2019": "doe_90_1_2019.json"}
 
 
 @dataclass(frozen=True)

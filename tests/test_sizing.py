@@ -120,7 +120,8 @@ def test_user_capacity_kept_and_no_cooling(monkeypatch, project):
     monkeypatch.setattr(electricity, "simulate_zone", _fake())
     p = project.model_copy(deep=True)
     p.zones[0].systems.capacity.heating_W = 5000.0
-    p.zones[0].systems.heat_pump.cooling = False
+    from fennec.model import NoCooling
+    p.zones[0].systems.cooling = NoCooling()
     zs = sizing.size_zone(p, p.zones[0])
     assert (zs.heating_W, zs.cooling_W) == (5000.0, 0.0)
     assert (zs.heating_limited_by, zs.cooling_limited_by) == ("user", "no_cooling")

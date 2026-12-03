@@ -619,13 +619,21 @@
     }
    ],
    "systems": {
-    "heat_pump": {
-     "source_type": "air",
-     "cooling": true
-    },
     "ventilation": {
      "airflow_m3_h_m2": 2.5714,
      "heat_recovery_efficiency": 0.75
+    },
+    "heating": {
+     "type": "heat_pump",
+     "source": "air"
+    },
+    "cooling": {
+     "type": "chiller",
+     "sink": "air"
+    },
+    "emitters": {
+     "heating": "underfloor",
+     "cooling": "radiant"
     }
    }
   }

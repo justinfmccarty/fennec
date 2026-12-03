@@ -7,7 +7,7 @@ an invalid case fails before any simulation starts.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -176,32 +176,138 @@ class MechanicalVentilation(_Base):
     extract_fan_W_per_m3_s: float = Field(900.0, ge=0)
 
 
-class HeatPump(_Base):
-    """Heat pump for heating and (optionally) cooling.
+# Rated performance defaults: EU Ecolabel minimum COP / EER for heat pumps
+# (Commission Decision 2007/742/EC, criteria 1 and 2; tested to EN 14511).
+# These are minimum requirements from 2007, i.e. conservative for current products.
+RATED_HEATING = {  # source: (COP, source temperature C, flow temperature C)
+    "air": (3.1, 2.0, 35.0),      # air/water, A2/W35
+    "ground": (4.3, 0.0, 35.0),   # brine/water, B0/W35
+    "water": (5.1, 10.0, 35.0),   # water/water, W10/W35
+}
+RATED_COOLING = {  # sink: (EER, sink temperature C, supply temperature C)
+    "air": (2.2, 35.0, 18.0),     # air/water, A35/W18
+    "ground": (3.0, 30.0, 18.0),  # brine/water, brine 30 -> 35, W18
+    "water": (3.2, 30.0, 18.0),   # water/water, 30 -> 35, W18
+}
 
-    COP = carnot_efficiency x T_hot / (T_hot - T_cold), temperatures in K,
-    capped at ``max_cop``; T_hot is raised and T_cold lowered by ``approach_K``. Heating: T_cold = source (outdoor air, or ground),
-    T_hot = supply temperature, varying linearly from
-    ``heating_supply_at_design_C`` at the design outdoor temperature to
-    ``heating_supply_at_mild_C`` at ``mild_outdoor_C``. Cooling (EER):
-    T_cold = ``cooling_supply_C``, T_hot = outdoor air (or ground).
+# Emitter presets (FENNEC assumptions, typical design values; override as needed):
+# heating flow temperature at the design outdoor temperature and at mild weather.
+HEATING_EMITTERS = {
+    "underfloor": (35.0, 25.0),
+    "low_temperature_radiators": (45.0, 30.0),
+    "radiators": (55.0, 35.0),
+    "fan_coils": (45.0, 30.0),
+}
+COOLING_EMITTERS = {"radiant": 18.0, "fan_coils": 7.0}  # supply temperature
+
+
+class Emitters(_Base):
+    """Heat emitters set the water temperatures the generator must deliver,
+    which drive heat pump efficiency (the temperature lift)."""
+
+    heating: Literal["underfloor", "low_temperature_radiators", "radiators", "fan_coils"] = "underfloor"
+    heating_flow_at_design_C: float | None = Field(None, description="override the preset")
+    heating_flow_at_mild_C: float | None = Field(None, description="override the preset")
+    mild_outdoor_C: float = Field(15.0, description="outdoor temperature of the mild-weather flow temperature")
+    cooling: Literal["radiant", "fan_coils"] = "radiant"
+    cooling_supply_C: float | None = Field(None, description="override the preset")
+
+    def heating_flow(self) -> tuple[float, float]:
+        d, m = HEATING_EMITTERS[self.heating]
+        return (self.heating_flow_at_design_C if self.heating_flow_at_design_C is not None else d,
+                self.heating_flow_at_mild_C if self.heating_flow_at_mild_C is not None else m)
+
+    def cooling_supply(self) -> float:
+        return self.cooling_supply_C if self.cooling_supply_C is not None else COOLING_EMITTERS[self.cooling]
+
+
+class HeatPump(_Base):
+    """Electric heat pump for heating.
+
+    COP(t) = eta x T_hot / (T_hot - T_cold) [K], with T_hot = flow + approach
+    and T_cold = source - approach. eta is fixed by one rating point:
+    eta = rated_cop / Carnot COP at (rated_source_C, rated_flow_C).
+    Defaults: EU Ecolabel minimum COP for the source type (see RATED_HEATING).
     """
 
-    source_type: Literal["air", "ground"] = "air"
-    carnot_efficiency: float = Field(0.45, gt=0, le=1)
-    approach_K: float = Field(5.0, ge=0, description="temperature difference at each heat exchanger")
+    type: Literal["heat_pump"] = "heat_pump"
+    source: Literal["air", "ground", "water"] = "air"
+    rated_cop: float | None = Field(None, gt=1)
+    rated_source_C: float | None = None
+    rated_flow_C: float | None = None
+    source_temperature_C: float | None = Field(
+        None, description="ground/water source temperature in operation; default: the rating condition"
+    )
+    approach_K: float = Field(5.0, ge=0)
     max_cop: float = Field(8.0, gt=1)
-    heating_supply_at_design_C: float = 35.0
-    heating_supply_at_mild_C: float = 25.0
-    mild_outdoor_C: float = 15.0
-    design_outdoor_temperature_C: float | None = Field(
-        None, description="defaults to the heating design temperature (99.6 % from the weather file)"
+    defrost: bool = Field(False, description="air source only: reduce COP in frosting conditions")
+    defrost_cop_reduction: float = Field(
+        0.5, ge=0, description="absolute COP reduction; REHVA reports 0.3-1.0 depending on the defrost control"
     )
-    cooling: bool = True
-    cooling_supply_C: float = 16.0
-    ground_temperature_C: float | None = Field(
-        None, description="ground source temperature; defaults to the annual mean outdoor temperature"
+
+    def rating(self) -> tuple[float, float, float]:
+        cop, src, flow = RATED_HEATING[self.source]
+        return (self.rated_cop or cop,
+                self.rated_source_C if self.rated_source_C is not None else src,
+                self.rated_flow_C if self.rated_flow_C is not None else flow)
+
+
+Fuel = Literal["natural_gas", "oil", "biomass", "biogas", "hydrogen"]
+
+
+class Boiler(_Base):
+    type: Literal["boiler"] = "boiler"
+    fuel: Fuel = "natural_gas"
+    efficiency: float = Field(0.95, gt=0, le=1.1, description="seasonal, on the fuel's net calorific value")
+
+
+class DistrictHeating(_Base):
+    type: Literal["district_heating"] = "district_heating"
+    efficiency: float = Field(1.0, gt=0, le=1, description="substation")
+
+
+class DirectElectric(_Base):
+    type: Literal["direct_electric"] = "direct_electric"
+    efficiency: float = Field(1.0, gt=0, le=1)
+
+
+class Chiller(_Base):
+    """Electric chiller or reversible heat pump in cooling mode.
+
+    EER(t) = eta x T_cold / (T_sink - T_cold) [K], with T_cold = supply - approach
+    and T_sink = sink + approach. eta from one rating point; defaults: EU
+    Ecolabel minimum EER for the sink type (see RATED_COOLING).
+    """
+
+    type: Literal["chiller"] = "chiller"
+    sink: Literal["air", "ground", "water"] = "air"
+    rated_eer: float | None = Field(None, gt=0)
+    rated_sink_C: float | None = None
+    rated_supply_C: float | None = None
+    sink_temperature_C: float | None = Field(
+        None, description="ground/water sink temperature in operation; default: the rating condition"
     )
+    approach_K: float = Field(5.0, ge=0)
+    max_eer: float = Field(8.0, gt=0)
+
+    def rating(self) -> tuple[float, float, float]:
+        eer, sink, sup = RATED_COOLING[self.sink]
+        return (self.rated_eer or eer,
+                self.rated_sink_C if self.rated_sink_C is not None else sink,
+                self.rated_supply_C if self.rated_supply_C is not None else sup)
+
+
+class DistrictCooling(_Base):
+    type: Literal["district_cooling"] = "district_cooling"
+    efficiency: float = Field(1.0, gt=0, le=1)
+
+
+class NoCooling(_Base):
+    type: Literal["none"] = "none"
+
+
+HeatingSystem = Annotated[Union[HeatPump, Boiler, DistrictHeating, DirectElectric], Field(discriminator="type")]
+CoolingSystem = Annotated[Union[Chiller, DistrictCooling, NoCooling], Field(discriminator="type")]
 
 
 class Capacity(_Base):
@@ -218,9 +324,15 @@ class Capacity(_Base):
 
 
 class Systems(_Base):
-    heat_pump: HeatPump = Field(default_factory=HeatPump)
+    heating: HeatingSystem = Field(default_factory=HeatPump)
+    cooling: CoolingSystem = Field(default_factory=Chiller)
+    emitters: Emitters = Field(default_factory=Emitters)
     ventilation: MechanicalVentilation | None = None
     capacity: Capacity = Field(default_factory=Capacity)
+
+    @property
+    def has_cooling(self) -> bool:
+        return self.cooling.type != "none"
 
 
 # --------------------------------------------------------------------------

@@ -4,10 +4,10 @@ A transparent early-design tool that turns a handful of building inputs into hou
 
 - **Method:** ISO 13790 simple hourly method (5R1C network), the same network as SIA 2044's hourly method, in one readable module (`fennec/engine.py`). About 40 ms per zone-year.
 - **Solar:** sun position and Perez sky model (pvlib) on any tilt and azimuth.
-- **Electricity by end use:** heating and cooling (heat pump with a fraction of the Carnot COP), fans, lighting, equipment.
+- **Systems and carriers:** heat pump (air, ground, water), boiler, district heating or direct electric for heating; chiller, district cooling or none for cooling; emitters (underfloor, radiators, fan coils, radiant cooling). Electricity by end use and final energy by carrier for LCA.
 - **Sizing:** smallest heating and cooling capacity that keeps occupied unmet hours within a limit (default 150 h + 150 h, ASHRAE 90.1's 300 h); heating never below the steady-state design load.
 - **Design conditions and `.ddy` file** computed from the weather file's hourly data.
-- **Use profiles** from the City Energy Analyst databases (CH after SIA 2024, DE, SG).
+- **Use profiles:** City Energy Analyst (CH after SIA 2024, DE, SG) and DOE prototype buildings with ASHRAE 90.1-2019 loads.
 - **Heat balance** per month for teaching; self-sufficiency against an external PV series.
 
 The previous ISO 13790 monthly/hourly app and the Excel workbook are in `legacy/` and no longer maintained.
@@ -43,12 +43,17 @@ fn.metrics.self_sufficiency(res.hourly["E_total_kWh"], pv)
 
 ```python
 from fennec import profiles
-profiles.available()                         # {"CEA-CH": [...], "CEA-DE": [...], "CEA-SG": [...]}
+profiles.available()     # {"CEA-CH": [...], "CEA-DE": [...], "CEA-SG": [...], "DOE-90.1-2019": [...]}
 p = profiles.get("CEA-CH", "OFFICE")
 p.use_profile, p.setpoints, p.ventilation_airflow_m3_h_m2
 ```
 
-The libraries are converted from the [City Energy Analyst](https://github.com/architecture-building-systems/CityEnergyAnalyst) databases (MIT, ETH Zurich A/S) by `tools/import_cea.py`; the Swiss set is derived from SIA 2024. CEA's "OFF" hours use the setback temperature; ventilation runs while the zone is occupied. Use types FENNEC cannot represent are listed by `profiles.skipped(library)`.
+| Library | Source | Types |
+|---|---|---|
+| `CEA-CH`, `CEA-DE`, `CEA-SG` | [City Energy Analyst](https://github.com/architecture-building-systems/CityEnergyAnalyst) databases (MIT, ETH Zurich A/S); CH derived from SIA 2024. Converted by `tools/import_cea.py`. | 16 / 16 / 13 |
+| `DOE-90.1-2019` | DOE prototype-building schedules with ASHRAE 90.1-2019 space-type loads, from [openstudio-standards](https://github.com/NREL/openstudio-standards) v0.6.3 (BSD-3 style, Alliance for Sustainable Energy). Converted by `tools/import_doe.py`. | small/medium/large office, primary school, standalone retail, large hotel, hospital, mid-rise apartment |
+
+Conversion choices: "OFF" HVAC hours use the setback temperature; ventilation runs while occupied; DOE types use one representative space type (whole building for offices, otherwise the main occupied space) and 70 W sensible heat per person; seasonal DOE schedules use the rule valid on 15 March. Each profile lists its source; types that could not be converted are listed by `profiles.skipped(library)`.
 
 ### Parametric studies
 
@@ -74,7 +79,10 @@ A project has a site (`country`, optional `subdivision` such as a Swiss canton, 
 | Ventilation | infiltration + mechanical airflow x (1 - heat recovery); heat recovery bypassed when outdoor air is warmer than the heating setpoint |
 | Solar | Perez on each surface; windows g x 0.9 x (1 - frame fraction) x fixed shading, movable shading above an irradiance threshold; opaque alpha x R_se x U; sky radiation subtracted |
 | Internal gains | occupants + all lighting and equipment power |
-| Heat pump | COP = 0.45 x Carnot with 5 K approach on each side; heating supply 35 C at the design temperature to 25 C at 15 C outdoor |
+| Heat pump / chiller | COP (EER) = eta x Carnot COP with 5 K approach on each side; eta fixed by one rating point. Defaults: EU Ecolabel minimum values (Decision 2007/742/EC): air/water COP 3.1 at A2/W35, brine/water 4.3 at B0/W35, water/water 5.1 at W10/W35; EER 2.2 (air), 3.0 (brine), 3.2 (water) at 35 C sink / 18 C supply. These are 2007 minimums, so conservative: enter the datasheet value (EN 14511) when known. Ground/water units run at their rating source/sink temperature unless given. |
+| Emitters | flow temperature from the heating curve: underfloor 35 to 25 C, low-temperature radiators 45 to 30 C, radiators 55 to 35 C, fan coils 45 to 30 C (design outdoor temperature to 15 C); cooling supply: radiant 18 C, fan coils 7 C (FENNEC presets, editable) |
+| Defrost | optional, air source: COP reduced by 0.5 (REHVA: 0.3-1.0) between -7 and +5 C at relative humidity >= 70 % |
+| Other generators | boiler (fuel, efficiency), district heating, direct electric, district cooling: fixed efficiency |
 | Calendar | weekday, Saturday, Sunday; public holidays use the Sunday profile. Results are dated by `run.calendar_year`; 29 February in a weather file is removed |
 
 ### Sizing
@@ -93,7 +101,7 @@ Comfort: `overheating_hours_operative` counts occupied hours with operative temp
 
 - One thermal mass node per zone; zones uncoupled.
 - No domestic hot water; no latent loads.
-- Heat pump part-load and defrost are not modelled.
+- Heat pump part-load and capacity loss at low outdoor temperature are not modelled.
 - Design conditions from one year of data are less extreme than ASHRAE's multi-year tables.
 
 ## Tests

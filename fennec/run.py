@@ -15,6 +15,7 @@ from .sizing import Sizing, design_conditions, needs_sizing, size
 ENERGY_COLUMNS = [
     "Q_H_kWh", "Q_C_kWh",
     "E_heat_kWh", "E_cool_kWh", "E_fans_kWh", "E_light_kWh", "E_equip_kWh", "E_total_kWh",
+    "F_heat_kWh", "F_cool_kWh",
 ]
 BALANCE_COLUMNS = [
     "gain_internal_kWh", "gain_solar_kWh", "Q_H_kWh", "Q_C_kWh",
@@ -68,6 +69,14 @@ class Results:
             out.loc["year"] = out.sum()
         return out
 
+    def final_energy(self) -> dict[str, float]:
+        """Final energy by carrier (electricity, fuels, district heat/cold), kWh/year."""
+        out: dict[str, float] = {}
+        for i in self.info.values():
+            for k, v in i["final_energy_kWh"].items():
+                out[k] = out.get(k, 0.0) + v
+        return out
+
     def summary(self) -> dict:
         """Totals for reporting and LCA (final electricity by end use)."""
         a = self.annual
@@ -81,6 +90,7 @@ class Results:
             "unmet_hours_heating": int(sum(i["unmet_hours_heating"] for i in self.info.values())),
             "unmet_hours_cooling": int(sum(i["unmet_hours_cooling"] for i in self.info.values())),
             "electricity_kWh": {k[2:-4]: float(a[k]) for k in ENERGY_COLUMNS if k.startswith("E_")},
+            "final_energy_kWh": self.final_energy(),
             "electricity_kWh_m2": float(a["E_total_kWh"] / self.floor_area_m2),
             "peak_electricity_kW": float(h["E_total_kWh"].max()),
             "peak_heating_kW": float(h["Q_H_kWh"].max()),
@@ -128,7 +138,7 @@ def run(project: Project) -> Results:
         zr = simulate_zone(project, zone, (cap.heating_W, cap.cooling_W or 0.0))
         table = zone_results(project, zone, zr, t_design)
         zones[zone.name] = table
-        info[zone.name] = zone_info(zr, table)
+        info[zone.name] = zone_info(zone, zr, table)
     area = sum(z.net_floor_area_m2 for z in project.zones)
     return Results(project.name, area, zones, info, sizing)
 

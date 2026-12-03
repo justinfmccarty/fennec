@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 from fennec import schedules, solar, systems
-from fennec.model import HeatPump
+from fennec.model import Chiller, Emitters, HeatPump
 from fennec.weather import load_weather
 from conftest import EPW
 
@@ -37,19 +37,56 @@ def test_day_types_and_holidays():
     assert schedules.day_types(2025, "CH")[107] == "weekday"   # not a national holiday
 
 
-def test_cop_by_hand():
-    hp = HeatPump()
-    te = np.array([-4.3, 0.0, 15.0, 30.0])
-    cop = systems.cop_heating(hp, te, design_C=-4.3)
-    # at design: supply 35 + 5 approach, source -4.3 - 5
-    assert cop[0] == pytest.approx(0.45 * (40 + 273.15) / (40 - (-9.3)))
-    assert cop[2] == pytest.approx(0.45 * (30 + 273.15) / (30 - 10))
-    eer = systems.eer_cooling(hp, te)
-    assert eer[3] == pytest.approx(0.45 * (11 + 273.15) / (35 - 11))
-    assert systems.eer_cooling(hp, np.array([0.0]))[0] == hp.max_cop   # capped
+def test_heat_pump_matches_its_rating_point():
+    from fennec.model import RATED_HEATING, RATED_COOLING
+    for src in ("air", "ground", "water"):
+        hp = HeatPump(source=src)
+        cop, t_src, t_flow = RATED_HEATING[src]
+        assert systems.hp_eta(hp) * systems.carnot_heating(t_flow, t_src, hp.approach_K) == pytest.approx(cop)
+        ch = Chiller(sink=src)
+        eer, t_sink, t_sup = RATED_COOLING[src]
+        assert systems.chiller_eta(ch) * systems.carnot_cooling(t_sup, t_sink, ch.approach_K) == pytest.approx(eer)
 
 
-def test_ground_source_uses_mean_temperature():
-    hp = HeatPump(source_type="ground")
-    te = np.array([-10.0, 10.0, 30.0])
-    assert np.all(systems.source_C(hp, te) == 10.0)
+def test_cop_by_hand_and_emitters():
+    hp = HeatPump(rated_cop=3.5, rated_source_C=7.0, rated_flow_C=35.0)
+    eta = 3.5 / ((35 + 5 + 273.15) / (40 - 2))
+    te = np.array([-4.3, 15.0])
+    # underfloor: flow 35 C at the design temperature, 25 C at 15 C outdoor
+    cop = systems.cop_heating(hp, Emitters(), te, None, design_C=-4.3)
+    assert cop[0] == pytest.approx(eta * (40 + 273.15) / (40 - (-9.3)))
+    assert cop[1] == pytest.approx(eta * (30 + 273.15) / (30 - 10))
+    rad = systems.cop_heating(hp, Emitters(heating="radiators"), te, None, design_C=-4.3)
+    assert np.all(rad < cop)                      # higher flow temperature, lower COP
+
+
+def test_eer_by_hand_and_cap():
+    ch = Chiller(rated_eer=4.0)                   # rated at A35 / W18
+    eta = 4.0 / ((18 - 5 + 273.15) / (40 - 13))
+    eer = systems.eer_cooling(ch, Emitters(), np.array([30.0, 0.0]))
+    assert eer[0] == pytest.approx(eta * (13 + 273.15) / (35 - 13))
+    assert eer[1] == ch.max_eer                   # capped
+
+
+def test_defrost_only_in_frosting_conditions():
+    hp = HeatPump(defrost=True, defrost_cop_reduction=0.5)
+    te = np.array([0.0, 0.0, 10.0, -10.0])
+    rh = np.array([90.0, 50.0, 90.0, 90.0])
+    base = systems.cop_heating(HeatPump(), Emitters(), te, rh, design_C=-8)
+    frost = systems.cop_heating(hp, Emitters(), te, rh, design_C=-8)
+    assert np.allclose(base - frost, [0.5, 0.0, 0.0, 0.0])
+
+
+def test_ground_source_defaults_to_rating_condition():
+    hp = HeatPump(source="ground")
+    assert np.all(systems.hp_source_C(hp, np.array([-10.0, 30.0])) == 0.0)
+    assert np.all(systems.hp_source_C(HeatPump(source="ground", source_temperature_C=6.0), np.zeros(2)) == 6.0)
+
+
+def test_carriers():
+    from fennec.model import Boiler, DistrictCooling, DistrictHeating, NoCooling
+    assert systems.heating_carrier(HeatPump()) == "electricity"
+    assert systems.heating_carrier(Boiler(fuel="biomass")) == "biomass"
+    assert systems.heating_carrier(DistrictHeating()) == "district_heat"
+    assert systems.cooling_carrier(DistrictCooling()) == "district_cold"
+    assert systems.cooling_carrier(NoCooling()) is None
