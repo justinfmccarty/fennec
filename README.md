@@ -156,6 +156,10 @@ Humid-climate cooling passes. In the cold climate FENNEC's building runs cooler 
 pytest          # ~2 s, includes full-year runs and sizing
 ```
 
+## Data in `fennec/app/data`
+
+- `stations.csv.gz`: index of the 17,311 Climate.OneBuilding TMYx weather stations (open data, climate.onebuilding.org), via the boundary-conditions station list; see `fennec/app/data/README.md`.
+
 ## Data in `examples/weather`
 
 - `2020_Milan.epw`: from the pyBuildingEnergy examples (BSD-3).

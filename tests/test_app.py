@@ -138,3 +138,16 @@ def test_station_fetch_from_archive(tmp_path, monkeypatch):
         z.writestr("x.txt", "no epw")
     with pytest.raises(ValueError):
         stations.epw_path("CHE_ZH_Zurich.Fluntern.066600_TMYx.2009-2023", download=lambda url: bad.getvalue())
+
+
+def test_default_station_and_preload(tmp_path, monkeypatch, client):
+    import shutil
+
+    from fennec.app import server, stations
+    monkeypatch.setattr(stations, "STATION_DIR", tmp_path)
+    assert client.get("/api/options").json()["default_weather"].startswith("lib:")    # not cached: bundled file
+    shutil.copy(EPW, tmp_path / f"{stations.DEFAULT_STATION}.epw")
+    o = client.get("/api/options").json()
+    assert o["default_weather"] == f"st:{stations.DEFAULT_STATION}" and o["weather"][0]["country"] == "CH"
+    assert server.preload([stations.DEFAULT_STATION]) == 0                           # cached: no download
+    assert server.preload(["NOT_A_STATION"]) == 1

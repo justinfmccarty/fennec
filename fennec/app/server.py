@@ -7,6 +7,9 @@ Environment:
     FENNEC_WEATHER_DIR   folder of EPW files offered in the app (default: the repository's examples/weather)
     FENNEC_UPLOAD_DIR    where uploaded EPW files are kept (default: a temporary folder)
     FENNEC_STATION_DIR   where downloaded Climate.OneBuilding files are kept (default: a temporary folder)
+    FENNEC_DEFAULT_STATION  station the app opens on when its file is cached (default: Zurich Fluntern)
+
+    fennec-app preload [KEY ...]   download station files before teaching (default station if no KEY)
     FENNEC_MAX_UPLOAD_MB upload limit (default 6)
 """
 
@@ -236,11 +239,18 @@ def options() -> dict:
             weather.append(_epw_meta(p, wid, p.name))
         except Exception:      # a broken file in the folder should not break the app
             continue
+    if stations.cached(stations.DEFAULT_STATION):
+        try:
+            weather.insert(0, station_fetch(stations.DEFAULT_STATION))
+        except HTTPException:
+            pass
     libs = {lib: types for lib, types in profiles.available().items()}
     return {
         "version": __version__,
         "method": METHOD,
         "weather": weather,
+        "default_weather": f"st:{stations.DEFAULT_STATION}" if stations.cached(stations.DEFAULT_STATION) else
+                           (weather[0]["id"] if weather else None),
         "libraries": libs,
         "envelope_presets": ENVELOPE_PRESETS,
         "mass_classes": {k: {"walls_roof": v[0], "slabs": v[1]} for k, v in MASS_CLASSES.items()},
@@ -345,12 +355,28 @@ def index() -> FileResponse:
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
-def main() -> None:
-    ap = argparse.ArgumentParser(description="FENNEC web app")
+def preload(keys: list[str]) -> int:
+    """Download station EPW files into FENNEC_STATION_DIR; returns the number of failures."""
+    failed = 0
+    for key in keys or [stations.DEFAULT_STATION]:
+        try:
+            print(f"{key}: {stations.epw_path(key)}")
+        except Exception as e:
+            failed += 1
+            print(f"{key}: FAILED ({e})")
+    return failed
+
+
+def main(argv: list[str] | None = None) -> None:
+    import sys
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["preload"]:
+        sys.exit(1 if preload(argv[1:]) else 0)
+    ap = argparse.ArgumentParser(description="FENNEC web app (or: fennec-app preload [STATION_KEY ...])")
     ap.add_argument("--host", default="127.0.0.1")
     ap.add_argument("--port", type=int, default=8000)
     ap.add_argument("--workers", type=int, default=1)
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     import uvicorn
     uvicorn.run("fennec.app.server:app", host=a.host, port=a.port, workers=a.workers, proxy_headers=True)
 

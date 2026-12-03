@@ -25,6 +25,8 @@ STATION_DIR = Path(os.environ.get("FENNEC_STATION_DIR", Path(tempfile.gettempdir
 MAX_ZIP = 20 * 1024 * 1024
 TIMEOUT_S = 60
 SOURCE = "Climate.OneBuilding TMYx (climate.onebuilding.org)"
+# the app opens on this station when its file is on the server (``fennec-app preload``)
+DEFAULT_STATION = os.environ.get("FENNEC_DEFAULT_STATION", "CHE_ZH_Zurich.Fluntern.066600_TMYx.2009-2023")
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
 
@@ -111,3 +113,7 @@ def epw_path(key: str, download=_download) -> Path:
         tmp.write_bytes(epw)
         tmp.replace(path)
     return path
+
+
+def cached(key: str) -> bool:
+    return key in index() and (STATION_DIR / f"{key}.epw").is_file()

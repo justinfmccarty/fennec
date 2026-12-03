@@ -71,8 +71,17 @@ The server downloads a station's ZIP from `https://climate.onebuilding.org/` the
 first time someone picks it and keeps the EPW in `FENNEC_STATION_DIR`. The
 server therefore needs outbound HTTPS to `climate.onebuilding.org` (ask ETH ID if
 the host's firewall blocks it). Only URLs from the index are ever requested.
-To pre-load stations (e.g. for teaching without network), place
-`<key>.epw` files in that folder, with `<key>` as in the index.
+The app opens on Zurich Fluntern (`FENNEC_DEFAULT_STATION`) when that file is
+cached; preload it, and any others a course needs, once after installing:
+
+```bash
+sudo -u fennec env FENNEC_STATION_DIR=/srv/fennec/stations /srv/fennec/venv/bin/fennec-app preload
+sudo -u fennec env FENNEC_STATION_DIR=/srv/fennec/stations /srv/fennec/venv/bin/fennec-app preload \
+    CHE_BL_Basel.Binningen.066010_TMYx.2009-2023 CHE_TI_Lugano.067700_TMYx.2009-2023
+```
+
+Keys are as in the index (search in the app, or `zcat stations.csv.gz | grep -i basel`).
+Without network, copy `<key>.epw` files into the folder by hand.
 
 ## 5. Housekeeping
 

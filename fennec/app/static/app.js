@@ -45,7 +45,9 @@ async function init() {
   for (const [k, v] of Object.entries({ weekday_start: 7, weekday_end: 19, saturday_start: 8, saturday_end: 14 })) $(k).value = v;
   $("preset").value = "new_build";
   $("library").value = d.library; fillUseTypes(d.use_type);
+  if (o.default_weather) $("weather").value = o.default_weather;
   pickWeather();
+  if (S.weather[$("weather").value] && S.weather[$("weather").value].subdivision) $("subdivision").value = S.weather[$("weather").value].subdivision;
   toggles(); sketch(); method();
   await loadProfile();
 }
