@@ -53,7 +53,7 @@ p.use_profile, p.setpoints, p.ventilation_airflow_m3_h_m2
 | `CEA-CH`, `CEA-DE`, `CEA-SG` | [City Energy Analyst](https://github.com/architecture-building-systems/CityEnergyAnalyst) databases (MIT, ETH Zurich A/S); CH derived from SIA 2024. Converted by `tools/import_cea.py`. | 16 / 16 / 13 |
 | `DOE-90.1-2019` | DOE prototype-building schedules with ASHRAE 90.1-2019 space-type loads, from [openstudio-standards](https://github.com/NREL/openstudio-standards) v0.6.3 (BSD-3 style, Alliance for Sustainable Energy). Converted by `tools/import_doe.py`. | small/medium/large office, primary school, standalone retail, large hotel, hospital, mid-rise apartment |
 
-Conversion choices: "OFF" HVAC hours use the setback temperature; ventilation runs while occupied; DOE types use one representative space type (whole building for offices, otherwise the main occupied space) and 70 W sensible heat per person; seasonal DOE schedules use the rule valid on 15 March. Each profile lists its source; types that could not be converted are listed by `profiles.skipped(library)`.
+Conversion choices: "OFF" HVAC hours use the setback temperature; ventilation runs while occupied and the HVAC is in occupied mode; DOE types use one representative space type (whole building for offices, otherwise the main occupied space) and 70 W sensible heat per person; seasonal DOE schedules use the rule valid on 15 March. Each profile lists its source; types that could not be converted are listed by `profiles.skipped(library)`.
 
 ### Parametric studies
 
@@ -75,7 +75,7 @@ A project has a site (`country`, optional `subdivision` such as a Swiss canton, 
 |---|---|
 | Zone | 5R1C (ISO 13790 Annex C): air, surface and mass nodes; C_m = sum of kappa x A of all opaque surfaces |
 | Control | air temperature (standard) or operative temperature (`setpoints.control`), limited by capacity |
-| Transmission | U x A; ground surfaces x 0.5; thermal bridges in W/K |
+| Transmission | U x A; thermal bridges in W/K. Ground floors: ISO 13370 slab on ground (equivalent U from area, exposed perimeter and floor insulation; soil 2 W/mK) to a ground temperature (annual mean outdoor temperature plus a damped swing lagged one month) |
 | Ventilation | infiltration + mechanical airflow x (1 - heat recovery); heat recovery bypassed when outdoor air is warmer than the heating setpoint |
 | Air system (`systems.air`) | `dedicated_outdoor_air` (default): fans move the outdoor airflow, rooms heated/cooled by emitters. `all_air` (VAV, constant volume, rooftop units): supply airflow, supply air temperature, minimum flow fraction, economizer (differential dry-bulb), fan operation. Two 5R1C passes: the first sets the VAV flow, the second adds the supply air as ventilation at the supply temperature, so rooms float in the deadband and the remaining heating is terminal reheat. The coil treats the whole supply flow (outdoor + return air + fan heat) |
 | Latent load | outdoor-air systems: moisture above `max_relative_humidity_pct` (60 %) at the cooling setpoint, from outdoor air, infiltration and occupants (45 W latent per person), removed by the chiller at 7 C. All-air: the coil dehumidifies to saturation at the supply temperature |
@@ -109,6 +109,19 @@ Comfort: `overheating_hours_operative` counts occupied hours with operative temp
 
 With the system and its operation described, FENNEC meets the ASHRAE Guideline 14 hourly bias limit (+/-10 %) but not its scatter limit (30 %). The blind runs miss mostly because the fans ran 24/7 at 2x the outdoor airflow, and the library loads overpredict this building's plug loads by 78 % and lighting by 64 %. Envelope assumptions (orientation, glazing ratio 30-60 %, g-value, shading) changed the bias by about 1 point.
 
+### Comparison with EnergyPlus: DOE medium office
+
+`tools/doe_benchmark.py` compares FENNEC with the ASHRAE 90.1-2019 medium-office prototype (4,982 m2) in EnergyPlus 26.1, Denver (CZ 5B) and Tampa (CZ 2A), same weather files. The building model is tested on its own by replacing the prototype's HVAC with ideal loads (same envelope, gains, infiltration and outdoor-air schedule); sensible loads, annual:
+
+| | Denver heating | Denver cooling | Tampa cooling |
+|---|---|---|---|
+| room, without outdoor air | +2 % | -5 % | +10 % |
+| room + outdoor air (dedicated outdoor-air system) | +67 % (77 vs 46 MWh) | 0 % | +9 % |
+
+Tampa heating is under 1 MWh in both tools. Of the extra 31 MWh of heating with outdoor air, 13 MWh comes from the prototype keeping its dampers closed for the first HVAC hour (morning warm-up); FENNEC ventilates whenever the HVAC is on and someone is in.
+
+With the prototype's packaged VAV system modelled as FENNEC's all-air system (gains aligned to the prototype's lighting and plug energy), cooling electricity is within -6 to -20 %, but fan electricity is 46-68 % low and delivered heating 170-270 % high in Denver: the all-air model is not yet reliable for heating and fan energy (see Limits). Hot water: office -4 % (Denver) / -13 % (Tampa); mid-rise apartment +27 %.
+
 ### Comparison with EN ISO 52016-1
 
 `tools/compare_pbe.py` runs the same case in [pyBuildingEnergy](https://github.com/EURAC-EEBgroup/pyBuildingEnergy) (EN ISO 52016-1 hourly method, development only). Example office, Chicago TMY3, infiltration only, no shading, air-temperature control: heating need 19.9 vs 26.1 kWh/m2 (-24 %), cooling need 45.5 vs 38.9 kWh/m2 (+17 %), hourly correlation 0.87 / 0.92, same monthly pattern. Differences come from the lumped vs per-element mass, the solar models and day types.
@@ -117,7 +130,7 @@ With the system and its operation described, FENNEC meets the ASHRAE Guideline 1
 
 - One thermal mass node per zone; zones uncoupled.
 - No humidification; no process loads beyond the use profile; zone moisture is a steady-state balance per hour.
-- All-air rooms are fully mixed: stratified systems (underfloor air) deliver less cooling per m3 than FENNEC assumes, so reheat can be overstated. Heating of all-air systems is not yet checked against measurements.
+- All-air systems: rooms are fully mixed, so stratified systems (underfloor air) deliver less cooling per m3 than FENNEC assumes. Against the DOE medium office in EnergyPlus, all-air heating (reheat) is overstated 2-4x and fan energy understated by about half; use the outdoor-air system for heating studies.
 - Heat pump part-load and capacity loss at low outdoor temperature are not modelled.
 - Design conditions from one year of data are less extreme than ASHRAE's multi-year tables.
 

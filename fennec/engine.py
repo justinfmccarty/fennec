@@ -74,6 +74,8 @@ class ZoneInputs:
     phi_C_max: float           # cooling capacity (>= 0)
     control: str = "air"       # "air" or "operative": temperature held at the setpoint
     theta_sup: np.ndarray | None = None   # supply air temperature of H_ve; None = theta_e
+    theta_em: np.ndarray | None = None    # boundary temperature of H_tr_em (outdoor air and
+                                          # ground, conductance-weighted); None = theta_e
 
 
 def gain_split(p: ZoneParameters, phi_int: np.ndarray, phi_sol: np.ndarray):
@@ -93,6 +95,7 @@ def simulate(p: ZoneParameters, x: ZoneInputs, theta_m0: float = 20.0, warmup_ho
 
     te = x.theta_e[idx]
     tsup = (x.theta_e if x.theta_sup is None else x.theta_sup)[idx]
+    tem = (x.theta_e if x.theta_em is None else x.theta_em)[idx]
     hve = np.maximum(x.H_ve[idx], H_VE_MIN)
     phi_ia, phi_st, phi_m = gain_split(p, x.phi_int[idx], x.phi_sol[idx])
     th_set, tc_set = x.theta_H_set[idx], x.theta_C_set[idx]
@@ -113,7 +116,7 @@ def simulate(p: ZoneParameters, x: ZoneInputs, theta_m0: float = 20.0, warmup_ho
         den_m = cm + 0.5 * (h_tr_3 + h_em)
 
         def state(phi_hc: float):
-            phi_mtot = (phi_m[t] + h_em * te[t] + h_tr_3 * (phi_st[t] + h_w * te[t]
+            phi_mtot = (phi_m[t] + h_em * tem[t] + h_tr_3 * (phi_st[t] + h_w * te[t]
                         + h_tr_1 * ((phi_ia[t] + phi_hc) / hve[t] + tsup[t])) / h_tr_2)
             th_m_t = (theta_m_prev * (cm - 0.5 * (h_tr_3 + h_em)) + phi_mtot) / den_m
             th_m = 0.5 * (th_m_t + theta_m_prev)
@@ -159,6 +162,6 @@ def simulate(p: ZoneParameters, x: ZoneInputs, theta_m0: float = 20.0, warmup_ho
     # out through the windows (it reaches no node); counted here as window loss
     direct = p.H_tr_w / (H_MS * p.A_t) * (0.5 * x.phi_int + x.phi_sol)
     res["loss_windows_W"] = h_w * (res["theta_s"] - x.theta_e) + direct
-    res["loss_opaque_W"] = h_em * (res["theta_m"] - x.theta_e)
+    res["loss_opaque_W"] = h_em * (res["theta_m"] - (x.theta_e if x.theta_em is None else x.theta_em))
     res["storage_W"] = p.C_m / 3600.0 * (res["theta_m_t"].to_numpy() - th_m_prev_series)
     return res.drop(columns=["theta_m_t", "phi_hc"])

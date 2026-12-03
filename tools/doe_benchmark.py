@@ -3,18 +3,21 @@
 Reference: ASHRAE 90.1-2019 prototypes shipped with EnergyPlus 26.1
 (``ASHRAE901_OfficeMedium_STD2019_Denver.idf``,
 ``ASHRAE901_ApartmentMidRise_STD2019_Denver.idf``), run with
-* Golden, CO TMY3 (dry, CZ 5B; the IDF's own design days), and
+* Denver-Aurora-Buckley AFB, CO TMY3 (dry, CZ 5B; the IDF's own design days), and
 * Tampa, FL TMY3 (humid, CZ 2A; site, design days and water-mains
   correlation changed to Tampa, envelope unchanged).
-End uses are read from EnergyPlus' AnnualBuildingUtilityPerformanceSummary
+The prototype IDFs carry three run periods (January, April, July); the annual
+run keeps only one (1 January - 31 December), otherwise the tabular reports add
+the April and July months a second time. End uses are read from EnergyPlus'
+AnnualBuildingUtilityPerformanceSummary
 (exported to JSON by the EnergyPlus MCP server's ``query_sql_tabular``).
 
 FENNEC is given the prototype's inputs as far as its input format allows
 (taken from the IDF and EnergyPlus' Envelope/Equipment summaries):
 * Medium office, 4,982 m2, one zone: walls N/S 593 m2, E/W 396 m2 gross,
   33 % glazing (U 2.045, SHGC 0.381, no frame), wall U 0.312, roof U 0.182
-  on 1,661 m2, slab on grade 1,661 m2, infiltration ~0.4 ach (FENNEC estimate
-  of the PNNL schedule: 0.000569 m3/s per m2 envelope, 25 % while the HVAC runs).
+  on 1,661 m2, slab on grade 1,661 m2 (ISO 13370 in FENNEC, F-factor in
+  EnergyPlus), infiltration 0.22 ach (annual mean of the PNNL schedule).
 * DOE-90.1-2019 MediumOffice use profile (FENNEC library, same source).
 * Packaged VAV: supply 10.1 m3/h.m2 (sum of autosized fans, Tampa), 25 %
   minimum flow, supply 12.8 C reset to 15.6 C below 10 C outdoors (as the
@@ -24,8 +27,8 @@ FENNEC is given the prototype's inputs as far as its input format allows
   Heating: gas furnace (0.81) + electric reheat in the prototype; FENNEC has
   one heating generator, so heating is compared as delivered heat.
 * Two gain cases: "library" (FENNEC's DOE MediumOffice library loads) and
-  "aligned" (equipment scaled so its annual energy equals the prototype's
-  plug loads + elevators, 242.6 MWh), to separate input from model effects.
+  "aligned" (lighting and equipment scaled to the prototype's annual energy),
+  to separate input from model effects.
 * Hot water: library volume, 60 C, gas heater 0.81 (office) / electric 1.0
   (apartment); cold water = mean outdoor temperature (FENNEC).
 
@@ -45,8 +48,12 @@ import fennec
 from fennec import model as fm, profiles
 
 GJ_KWH = 277.778
+# PNNL infiltration: 0.000569 m3/s per m2 of envelope at 100 % with the HVAC off, 25 % while it runs
+# (0.386 ach at 100 %); FENNEC takes one constant, the annual mean with the library HVAC hours
+INFILTRATION_ACH = 0.22
+
 CASES = {
-    "office_denver": ("USA_CO_Golden-NREL.724666_TMY3.epw", "office_denver_abups.json", 39.74, -105.18, "CO"),
+    "office_denver": ("USA_CO_Denver-Aurora-Buckley.AFB.724695_TMY3.epw", "office_denver_abups.json", 39.72, -104.75, "CO"),
     "office_tampa": ("USA_FL_Tampa.Intl.AP.722110_TMY3.epw", "office_tampa_abups.json", 27.97, -82.53, "FL"),
 }
 
@@ -58,9 +65,11 @@ def end_uses(path: Path) -> pd.DataFrame:
     return e.pivot_table(index="RowName", columns="ColumnName", values="v", aggfunc="first")
 
 
-def office(epw: str, lat: float, lon: float, state: str, equipment_scale: float = 1.0, **air) -> fm.Project:
+def office(epw: str, lat: float, lon: float, state: str, equipment_scale: float = 1.0, lighting_scale: float = 1.0,
+           **air) -> fm.Project:
     lp = profiles.get("DOE-90.1-2019", "MediumOffice")
-    use = lp.use_profile.model_copy(update={"equipment_W_m2": lp.use_profile.equipment_W_m2 * equipment_scale})
+    use = lp.use_profile.model_copy(update={"equipment_W_m2": lp.use_profile.equipment_W_m2 * equipment_scale,
+                                            "lighting_W_m2": lp.use_profile.lighting_W_m2 * lighting_scale})
     a, fp = 4982.19, 1660.73
     win = lambda area: [dict(construction="proto_window", area_m2=area)]
     surfaces = [
@@ -83,13 +92,13 @@ def office(epw: str, lat: float, lon: float, state: str, equipment_scale: float 
         opaque_constructions=[
             dict(name="proto_wall", u_W_m2K=0.312, areal_heat_capacity_J_m2K=20000),
             dict(name="proto_roof", u_W_m2K=0.182, areal_heat_capacity_J_m2K=20000),
-            dict(name="proto_slab", u_W_m2K=0.44, areal_heat_capacity_J_m2K=80000),   # x 0.5 ground factor = F-factor ~0.22
+            dict(name="proto_slab", u_W_m2K=0.44, areal_heat_capacity_J_m2K=80000),
             dict(name="int_floor", u_W_m2K=1.0, areal_heat_capacity_J_m2K=80000),
             dict(name="int_ceiling", u_W_m2K=1.0, areal_heat_capacity_J_m2K=20000)],
         window_constructions=[dict(name="proto_window", u_W_m2K=2.045, g_value=0.381, frame_fraction=0.0)],
         use_profiles=[use],
         zones=[dict(name="office", net_floor_area_m2=a, volume_m3=a * 2.74, use_profile=use.name,
-                    setpoints=lp.setpoints, infiltration_ach=0.4, ground_exposed_perimeter_m=166.4, surfaces=surfaces,
+                    setpoints=lp.setpoints, infiltration_ach=INFILTRATION_ACH, ground_exposed_perimeter_m=166.4, surfaces=surfaces,
                     systems=dict(ventilation=dict(airflow_m3_h_m2=lp.ventilation_airflow_m3_h_m2, heat_recovery_efficiency=0.0),
                                  air=vav, heating=dict(type="direct_electric"),
                                  cooling=dict(type="chiller", sink="air", rated_eer=3.4, rated_sink_C=35.0, rated_supply_C=7.0,
@@ -110,9 +119,10 @@ ZONES5 = {  # name: (floor area per floor m2, azimuth, wall gross m2, window m2,
 }
 
 
-def office5(epw: str, lat: float, lon: float, state: str, equipment_scale: float = 1.0, **air) -> fm.Project:
+def office5(epw: str, lat: float, lon: float, state: str, equipment_scale: float = 1.0, lighting_scale: float = 1.0,
+            **air) -> fm.Project:
     """Same building as ``office`` in five zones (core / four perimeters), each with its own VAV unit."""
-    one = office(epw, lat, lon, state, equipment_scale, **air).model_dump()
+    one = office(epw, lat, lon, state, equipment_scale, lighting_scale, **air).model_dump()
     z0 = one["zones"][0]
     zones = []
     for name, (af, az, wall, win, sup, mn) in ZONES5.items():
@@ -127,7 +137,7 @@ def office5(epw: str, lat: float, lon: float, state: str, equipment_scale: float
         sysm = {**z0["systems"], "air": {**z0["systems"]["air"], "supply_airflow_m3_h_m2": round(sup * 3600 / a, 2),
                                          "minimum_flow_fraction": round(mn / sup, 3)}}
         zones.append({**z0, "name": name, "net_floor_area_m2": a, "volume_m3": a * 2.74, "surfaces": surf,
-                      # whole-building infiltration (0.4 ach) placed in the perimeter zones (2.45 x their volume share)
+                      # whole-building infiltration placed in the perimeter zones (2.45 x their volume share)
                       "systems": sysm, "infiltration_ach": 0.0 if az is None else round(z0["infiltration_ach"] * 13651 / 5567, 2),
                       "ground_exposed_perimeter_m": 1.0 if az is None else round(wall / (3 * 3.96), 1)})
     one["zones"] = zones
@@ -167,16 +177,20 @@ def apartment_dhw(epw: str) -> tuple[float, float]:
     return float(z["E_dhw_kWh"]), float(z["Q_DHW_kWh"])
 
 
-EQUIPMENT_ALIGN = 242.6e3 / 161.7e3      # prototype plug + elevator kWh / FENNEC library equipment kWh
-
-
 def main(weather: Path, results: Path) -> dict[str, pd.DataFrame]:
+    """Library gains, then "aligned" gains: lighting and equipment power scaled so their
+    annual energy equals the prototype's (its daylighting and occupancy controls, plug
+    loads and elevators), which separates input differences from model differences."""
     out = {}
     for case, (epw, ref, lat, lon, st) in CASES.items():
-        for gains, scale in (("library", 1.0), ("aligned", EQUIPMENT_ALIGN)):
-            for label, build in (("1 zone", office), ("5 zones", office5)):
-                r = fennec.run(build(str(weather / epw), lat, lon, st, equipment_scale=scale))
-                out[f"{case}, {label}, {gains} gains"] = compare(end_uses(results / ref), r)
+        ep = end_uses(results / ref)
+        for label, build in (("1 zone", office), ("5 zones", office5)):
+            r = fennec.run(build(str(weather / epw), lat, lon, st))
+            out[f"{case}, {label}, library gains"] = c = compare(ep, r)
+            light = c.loc["interior lighting", "EnergyPlus_kWh"] / c.loc["interior lighting", "FENNEC_kWh"]
+            equip = c.loc["interior equipment", "EnergyPlus_kWh"] / c.loc["interior equipment", "FENNEC_kWh"]
+            r = fennec.run(build(str(weather / epw), lat, lon, st, equipment_scale=equip, lighting_scale=light))
+            out[f"{case}, {label}, aligned gains"] = compare(ep, r)
     ep = end_uses(results / "apartment_denver_abups.json")
     e_dhw, _ = apartment_dhw(str(weather / CASES["office_denver"][0]))
     ref = ep.loc["Water Systems", "Electricity"] * GJ_KWH

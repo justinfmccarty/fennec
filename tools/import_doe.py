@@ -19,7 +19,8 @@ Choices (FENNEC):
   than to the setback count as "on".
 * Sensible heat per person: 70 W (the data gives activity levels only).
 * Mechanical ventilation: per person + per area rates (ASHRAE 62.1 values in
-  the data), running while occupied.
+  the data), running while occupied and the HVAC is in occupied mode (heating or
+  cooling setpoint "on"), as the prototypes' outdoor-air dampers do.
 * Domestic hot water: litres per person and day = service water heating peak
   flow per area x the sum of the weekday SWH schedule x m2 per person (the
   draw is then spread by FENNEC over occupied hours); space types without
@@ -30,6 +31,12 @@ Choices (FENNEC):
 
 import json
 import sys
+
+
+def ventilation_profile(occ: dict, heat: dict, cool: dict) -> dict:
+    """On (1) while occupied and the HVAC is in occupied mode, else 0."""
+    return {k: [1.0 if o > 0 and (h > 0 or c > 0) else 0.0 for o, h, c in zip(d, heat[k], cool[k])]
+            for k, d in occ.items()}
 from datetime import date
 from pathlib import Path
 
@@ -142,7 +149,7 @@ def main(oss: Path, ref: str):
                 "equipment_W_m2": round(r["electric_equipment_per_area"] * W_FT2, 3),
                 "occupancy": occ, "lighting": light, "equipment": equip,
                 "heating": h_prof, "cooling": c_prof,
-                "ventilation": {k: [1.0 if v > 0 else 0.0 for v in d] for k, d in occ.items()},
+                "ventilation": ventilation_profile(occ, h_prof, c_prof),
             },
             "setpoints": {"heating_C": h_on, "heating_setback_C": h_back, "cooling_C": c_on, "cooling_setback_C": c_back},
             "ventilation_airflow_m3_h_m2": round(vent, 4),

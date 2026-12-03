@@ -37,9 +37,10 @@ from .model import Project, Zone
 PLATEAU_H = 2  # unmet hours: if doubling capacity gains less than this, more capacity does not help
 
 def h_total_design_W_K(project: Project, zone: Zone) -> float:
-    """Transmission (5R1C H_tr_w + H_tr_op) + infiltration + full mechanical airflow after heat recovery."""
+    """Transmission to outdoor air (5R1C H_tr_w + H_tr_op without the ground floor)
+    + infiltration + full mechanical airflow after heat recovery."""
     par = zone_model.parameters(project, zone)
-    h = par.H_tr_w + par.H_tr_op + zone.infiltration_ach * zone.volume_m3 * zone_model.RHO_CP_WH_M3K
+    h = par.H_tr_w + par.H_tr_op - zone_model.ground_W_K(project, zone)[0] + zone.infiltration_ach * zone.volume_m3 * zone_model.RHO_CP_WH_M3K
     mv = zone.systems.ventilation
     if mv is not None:
         h += mv.airflow_m3_h_m2 * zone.net_floor_area_m2 * (1 - mv.heat_recovery_efficiency) * zone_model.RHO_CP_WH_M3K
@@ -47,8 +48,14 @@ def h_total_design_W_K(project: Project, zone: Zone) -> float:
 
 
 def heating_design_load_W(project: Project, zone: Zone, design_temperature_C: float) -> float:
-    """Steady-state loss at the design temperature, without solar or internal gains."""
-    return h_total_design_W_K(project, zone) * max(0.0, zone.setpoints.heating_C - design_temperature_C)
+    """Steady-state loss at the design temperature, without solar or internal gains;
+    the ground floor loses to the annual mean outdoor temperature (EN 12831 style)."""
+    h_g = zone_model.ground_W_K(project, zone)[0]
+    ground = 0.0
+    if h_g > 0:
+        mean = zone_model.load_weather(project.weather.epw_path, project.run.calendar_year).data["dry_bulb_C"].mean()
+        ground = h_g * max(0.0, zone.setpoints.heating_C - float(mean))
+    return h_total_design_W_K(project, zone) * max(0.0, zone.setpoints.heating_C - design_temperature_C) + ground
 
 
 def cooling_first_guess_W(project: Project, zone: Zone, design_temperature_C: float) -> float:

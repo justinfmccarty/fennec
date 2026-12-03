@@ -3,7 +3,13 @@
 Conventions (ISO 13790 unless stated):
 * H_tr_w  = sum of U_w x A_w over windows.
 * H_tr_op = sum of U x A over opaque outdoor surfaces + thermal bridges
-            + 0.5 x U x A for ground surfaces (simple reduction factor).
+            + H_g for ground floors, ISO 13370 slab on ground: equivalent U from
+            the characteristic dimension B' = A / (0.5 P) and the floor's own
+            resistance (soil lambda 2 W/mK, 0.3 m walls). Its boundary is a ground
+            temperature, not outdoor air: annual mean outdoor temperature plus the
+            periodic term H_pe / H_g x (monthly outdoor mean lagged one month - annual
+            mean), H_pe = 0.37 P lambda ln(delta / d_t + 1), delta = 3.2 m. The mass
+            node sees the conductance-weighted mean of outdoor air and ground.
 * C_m     = sum of kappa x A over all opaque surfaces (adiabatic ones too);
   A_m     = C_m^2 / sum(kappa^2 x A).
 * H_ve    = rho c x (infiltration + mechanical airflow x (1 - heat recovery)).
@@ -29,11 +35,44 @@ from .solar import irradiance
 from .weather import load_weather
 
 RHO_CP_WH_M3K = 1.2 * 1005 / 3600   # air, Wh/(m3 K) = W per (m3/h) per K
-GROUND_FACTOR = 0.5
+LAMBDA_GROUND = 2.0                 # W/(m K), clay or silt (ISO 13370 default)
+DELTA_GROUND = 3.2                  # m, periodic penetration depth for lambda 2
+R_SI_FLOOR = 0.17                   # m2K/W, internal surface resistance, heat flow down
+W_WALL = 0.3                        # m, wall thickness at the floor edge
 R_SE = 0.04                         # m2K/W, external surface resistance
 H_R = 4.5                           # W/(m2 K), external radiative coefficient (5 x emissivity 0.9)
 DT_SKY = 11.0                       # K, mean air-sky temperature difference
 F_W = 0.9                           # angle correction for g_n
+
+
+def ground_W_K(project: Project, zone: Zone) -> tuple[float, float]:
+    """(H_g, H_pe) [W/K] of the zone's ground floors, ISO 13370 slab on ground."""
+    floors = [s for s in zone.surfaces if s.boundary == "ground"]
+    area = sum(s.opaque_area_m2 for s in floors)
+    if area <= 0:
+        return 0.0, 0.0
+    # floor resistance without surface resistances, area-weighted
+    r_f = sum(max(1.0 / project.opaque(s.construction).u_W_m2K - R_SI_FLOOR - R_SE, 0.0) * s.opaque_area_m2
+              for s in floors) / area
+    b = area / (0.5 * zone.ground_exposed_perimeter_m)
+    d_t = W_WALL + LAMBDA_GROUND * (R_SI_FLOOR + r_f + R_SE)
+    if d_t < b:
+        u = 2 * LAMBDA_GROUND / (np.pi * b + d_t) * np.log(np.pi * b / d_t + 1)
+    else:
+        u = LAMBDA_GROUND / (0.457 * b + d_t)
+    h_pe = 0.37 * zone.ground_exposed_perimeter_m * LAMBDA_GROUND * np.log(DELTA_GROUND / d_t + 1)
+    return float(u * area), float(h_pe)
+
+
+def ground_temperature_C(theta_e: np.ndarray, h_g: float, h_pe: float) -> np.ndarray:
+    """Hourly ground boundary temperature (see module notes); smooth, cyclic over the year."""
+    mean = theta_e.mean()
+    n = len(theta_e)
+    k = np.ones(31 * 24) / (31 * 24)                       # centred 31-day mean
+    wrapped = np.r_[theta_e[-len(k) // 2:], theta_e, theta_e[:len(k) // 2]]
+    month = np.convolve(wrapped, k, mode="same")[len(k) // 2: len(k) // 2 + n]
+    lagged = np.roll(month, 730)                           # one month later
+    return mean + (h_pe / h_g) * (lagged - mean)
 
 
 def sky_view_factor(tilt_deg: float) -> float:
@@ -51,8 +90,7 @@ def parameters(project: Project, zone: Zone) -> ZoneParameters:
         if s.boundary == "outdoors":
             h_op += c.u_W_m2K * s.opaque_area_m2
             h_w += sum(project.window(w.construction).u_W_m2K * w.area_m2 for w in s.windows)
-        elif s.boundary == "ground":
-            h_op += GROUND_FACTOR * c.u_W_m2K * s.opaque_area_m2
+    h_op += ground_W_K(project, zone)[0]
     if k_a <= 0:
         raise ValueError(f"zone {zone.name}: no thermal mass (opaque surfaces with heat capacity)")
     return ZoneParameters.build(zone.net_floor_area_m2, C_m=k_a, A_m=k_a**2 / k2_a, H_tr_w=h_w, H_tr_op=h_op)
@@ -137,8 +175,14 @@ def inputs(project: Project, zone: Zone, capacity_W: tuple[float, float]) -> tup
     heat, cool = (float(c) for c in capacity_W)
     if not (np.isfinite(heat) and np.isfinite(cool)) or heat < 0 or cool < 0:
         raise ValueError(f"zone {zone.name}: capacities must be finite and >= 0, got {capacity_W}")
+    p = parameters(project, zone)
+    h_g, h_pe = ground_W_K(project, zone)
+    theta_em = None
+    if h_g > 0:
+        h_air = p.H_tr_op - h_g
+        theta_em = (h_air * theta_e + h_g * ground_temperature_C(theta_e, h_g, h_pe)) / p.H_tr_op
     x = ZoneInputs(
-        theta_e=theta_e, H_ve=h_ve,
+        theta_e=theta_e, H_ve=h_ve, theta_em=theta_em,
         phi_int=internal_gains_W(project, zone, sch),
         phi_sol=solar_gains_W(project, zone),
         theta_H_set=th, theta_C_set=tc, phi_H_max=heat, phi_C_max=cool,
