@@ -57,6 +57,10 @@ class UseProfile(_Base):
     source: str = Field("", description="where the values come from")
     occupant_density_m2_per_person: float = Field(gt=0)
     sensible_gain_W_per_person: float = Field(ge=0)
+    latent_gain_W_per_person: float = Field(
+        45.0, ge=0, description="moisture released per person as latent heat; 45 W = seated, very light "
+        "work (ASHRAE Handbook - Fundamentals, ch. 18)"
+    )
     lighting_W_m2: float = Field(ge=0)
     equipment_W_m2: float = Field(ge=0)
     occupancy: DayProfile
@@ -65,6 +69,9 @@ class UseProfile(_Base):
     heating: DayProfile = Field(description="1 = heating setpoint, 0 = setback")
     cooling: DayProfile = Field(description="1 = cooling setpoint, 0 = setback")
     ventilation: DayProfile = Field(description="fraction of design mechanical airflow")
+    dhw_L_per_person_day: float = Field(
+        0.0, ge=0, description="domestic hot water drawn per nominal occupant on a fully occupied day"
+    )
 
     @property
     def occupant_gain_W_m2(self) -> float:
@@ -153,6 +160,11 @@ class Setpoints(_Base):
     heating_setback_C: float = 16.0
     cooling_C: float = 26.0
     cooling_setback_C: float = 30.0
+    max_relative_humidity_pct: float | None = Field(
+        60.0, gt=0, le=100,
+        description="upper humidity limit at the cooling setpoint in force; the cooling system removes "
+        "the moisture above it (latent load). None = no dehumidification",
+    )
 
     @model_validator(mode="after")
     def _order(self):
@@ -323,12 +335,90 @@ class Capacity(_Base):
     cooling_W: float | None = Field(None, ge=0)
 
 
+class DomesticHotWater(_Base):
+    """Domestic hot water (DHW) heating.
+
+    Daily volume = nominal occupants (floor area / occupant density) x the use
+    profile's litres per person and day x that day's occupancy relative to a
+    full weekday; draws follow the hourly occupancy. Useful heat = volume x
+    c_p x (hot - cold); storage and distribution losses add
+    ``loss_fraction`` of it (FENNEC default, order of magnitude of
+    EN 15316-3 values for buildings with circulation).
+    """
+
+    generator: HeatingSystem | None = Field(None, description="None = the space-heating generator")
+    hot_water_C: float = Field(55.0, gt=0)
+    cold_water_C: float | None = Field(None, description="None = annual mean outdoor temperature")
+    loss_fraction: float = Field(0.3, ge=0)
+
+
+class Auxiliary(_Base):
+    """Auxiliary electricity (FENNEC defaults, order of magnitude; set to suit).
+
+    * Pumps: fraction of the heat/cold delivered by hydronic generators
+      (heat pumps, chillers, boilers, district heat/cold).
+    * Heat rejection (cooling-tower fans and condenser pumps): fraction of the
+      cold delivered by chillers with sink "water".
+    * Continuous: always-on loads not in the use profile (controls, lifts,
+      IT rooms), W per m2 floor.
+    """
+
+    pumps_heating_fraction: float = Field(0.02, ge=0)
+    pumps_cooling_fraction: float = Field(0.03, ge=0)
+    heat_rejection_fraction: float = Field(0.04, ge=0)
+    continuous_W_m2: float = Field(0.0, ge=0)
+
+
+class DedicatedOutdoorAir(_Base):
+    """Outdoor air only (``ventilation``); rooms heated and cooled by hydronic
+    emitters. Fans move the outdoor airflow. FENNEC's default."""
+
+    type: Literal["dedicated_outdoor_air"] = "dedicated_outdoor_air"
+
+
+class AllAir(_Base):
+    """Central air handler (VAV, constant volume, rooftop unit) that heats and
+    cools the rooms with supply air.
+
+    The supply air is a mix of outdoor air (at least ``ventilation``'s
+    airflow; more with the economizer) and return air at room temperature,
+    plus fan heat, cooled or heated to ``supply_air_temperature_C`` at the
+    coil. Terminals reheat when the supply air over-cools a room. VAV: the
+    flow drops to ``minimum_flow_fraction`` when the room needs less cooling;
+    fan power follows flow fraction ** ``fan_part_load_exponent``.
+    """
+
+    type: Literal["all_air"] = "all_air"
+    supply_airflow_m3_h_m2: float = Field(gt=0, description="design supply airflow per m2 floor")
+    supply_air_temperature_C: float = Field(13.0, description="coil leaving air; 13 C is a typical VAV value")
+    minimum_flow_fraction: float = Field(1.0, gt=0, le=1, description="1 = constant volume")
+    economizer: bool = Field(True, description="differential dry-bulb: more outdoor air when cooler than return air")
+    fan_operation: Literal["scheduled", "continuous"] = Field(
+        "scheduled", description="scheduled: with the ventilation schedule or when the room needs heat/cold"
+    )
+    fan_W_per_m3_s: float = Field(2000.0, ge=0, description="supply + return fans at design flow")
+    fan_part_load_exponent: float = Field(2.5, ge=1)
+    coil_medium_C: float = Field(7.0, description="chilled water / evaporating temperature for the chiller EER")
+
+
+AirSystem = Annotated[Union[DedicatedOutdoorAir, AllAir], Field(discriminator="type")]
+
+
 class Systems(_Base):
     heating: HeatingSystem = Field(default_factory=HeatPump)
     cooling: CoolingSystem = Field(default_factory=Chiller)
     emitters: Emitters = Field(default_factory=Emitters)
     ventilation: MechanicalVentilation | None = None
+    air: AirSystem = Field(default_factory=DedicatedOutdoorAir)
+    dhw: DomesticHotWater = Field(default_factory=DomesticHotWater)
+    auxiliary: Auxiliary = Field(default_factory=Auxiliary)
     capacity: Capacity = Field(default_factory=Capacity)
+
+    @model_validator(mode="after")
+    def _air(self):
+        if self.air.type == "all_air" and self.ventilation is None:
+            raise ValueError("an all-air system needs 'ventilation' for its minimum outdoor airflow")
+        return self
 
     @property
     def has_cooling(self) -> bool:

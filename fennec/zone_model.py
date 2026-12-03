@@ -7,6 +7,8 @@ Conventions (ISO 13790 unless stated):
 * C_m     = sum of kappa x A over all opaque surfaces (adiabatic ones too);
   A_m     = C_m^2 / sum(kappa^2 x A).
 * H_ve    = rho c x (infiltration + mechanical airflow x (1 - heat recovery)).
+            With an all-air system the outdoor air is treated at the coil
+            (``airside``), so H_ve is infiltration only.
 * Solar   = per window: F_sh x g x (1 - F_F) x A x I_sol, with g = 0.9 x g_n
             (angle correction) or the shaded g when movable shading is closed;
             per opaque surface: alpha x R_se x U x A x I_sol;
@@ -102,6 +104,8 @@ def ventilation_W_K(project: Project, zone: Zone, sch: ZoneSchedules, theta_e: n
     if mv is None:
         return np.full(8760, h_inf), np.zeros(8760)
     flow = mv.airflow_m3_h_m2 * zone.net_floor_area_m2 * sch.ventilation
+    if zone.systems.air.type == "all_air":
+        return np.full(8760, h_inf), flow
     eta = np.full(8760, mv.heat_recovery_efficiency)
     if mv.summer_bypass:
         eta = np.where(theta_e > zone.setpoints.heating_C, 0.0, eta)

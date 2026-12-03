@@ -20,8 +20,12 @@ Choices (FENNEC):
 * Sensible heat per person: 70 W (the data gives activity levels only).
 * Mechanical ventilation: per person + per area rates (ASHRAE 62.1 values in
   the data), running while occupied.
+* Domestic hot water: litres per person and day = service water heating peak
+  flow per area x the sum of the weekday SWH schedule x m2 per person (the
+  draw is then spread by FENNEC over occupied hours); space types without
+  SWH data get 0.
 * Units: W/ft2 x 10.7639 -> W/m2; people per 1000 ft2 -> m2/person;
-  cfm/ft2 x 18.288 -> m3/h per m2.
+  cfm/ft2 x 18.288 -> m3/h per m2; gal/h per ft2 x 3.78541 / 0.0929 -> L/h per m2.
 """
 
 import json
@@ -33,6 +37,7 @@ OUT = Path(__file__).parents[1] / "fennec" / "profiles" / "doe_90_1_2019.json"
 FT2_M2 = 0.09290304
 W_FT2 = 1 / FT2_M2
 CFM_FT2 = 0.00047194745 * 3600 / FT2_M2          # m3/h per m2
+GAL_L = 3.785411784
 
 PICK = {
     "SmallOffice": ("Office", "WholeBuilding - Sm Office"),
@@ -114,6 +119,11 @@ def main(oss: Path, ref: str):
             continue
         m2_per_person = 1000 * FT2_M2 / density
         vent = ((r.get("ventilation_per_person") or 0.0) * density / 1000 + (r.get("ventilation_per_area") or 0.0)) * CFM_FT2
+        dhw = 0.0
+        if r.get("service_water_heating_peak_flow_per_area") and r.get("service_water_heating_schedule"):
+            swh, _ = profile(sched, r["service_water_heating_schedule"])
+            l_m2_day = r["service_water_heating_peak_flow_per_area"] * GAL_L / FT2_M2 * sum(swh["weekday"])
+            dhw = round(l_m2_day * m2_per_person, 2)
         notes = []
         if key in SETPOINT_OVERRIDE:
             notes.append("setpoints from the prototype's building schedules ({}, {})".format(*SETPOINT_OVERRIDE[key]))
@@ -136,7 +146,7 @@ def main(oss: Path, ref: str):
             },
             "setpoints": {"heating_C": h_on, "heating_setback_C": h_back, "cooling_C": c_on, "cooling_setback_C": c_back},
             "ventilation_airflow_m3_h_m2": round(vent, 4),
-            "dhw_L_per_person_day": 0.0,
+            "dhw_L_per_person_day": dhw,
             "notes": notes,
         }
     lib = {

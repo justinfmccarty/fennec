@@ -77,6 +77,10 @@ A project has a site (`country`, optional `subdivision` such as a Swiss canton, 
 | Control | air temperature (standard) or operative temperature (`setpoints.control`), limited by capacity |
 | Transmission | U x A; ground surfaces x 0.5; thermal bridges in W/K |
 | Ventilation | infiltration + mechanical airflow x (1 - heat recovery); heat recovery bypassed when outdoor air is warmer than the heating setpoint |
+| Air system (`systems.air`) | `dedicated_outdoor_air` (default): fans move the outdoor airflow, rooms heated/cooled by emitters. `all_air` (VAV, constant volume, rooftop units): supply airflow, supply air temperature, minimum flow fraction, economizer (differential dry-bulb), fan operation. Two 5R1C passes: the first sets the VAV flow, the second adds the supply air as ventilation at the supply temperature, so rooms float in the deadband and the remaining heating is terminal reheat. The coil treats the whole supply flow (outdoor + return air + fan heat) |
+| Latent load | outdoor-air systems: moisture above `max_relative_humidity_pct` (60 %) at the cooling setpoint, from outdoor air, infiltration and occupants (45 W latent per person), removed by the chiller at 7 C. All-air: the coil dehumidifies to saturation at the supply temperature |
+| Domestic hot water | litres per person and day (libraries) x occupancy, heated from the mean outdoor temperature to 55 C, + 30 % storage and distribution losses; heat pump COP at the hot-water temperature; own generator optional |
+| Auxiliary | pumps 2 % of heat and 3 % of cold delivered, heat rejection 4 % of cold for water-cooled chillers, optional continuous load in W/m2 (FENNEC defaults, editable) |
 | Solar | Perez on each surface; windows g x 0.9 x (1 - frame fraction) x fixed shading, movable shading above an irradiance threshold; opaque alpha x R_se x U; sky radiation subtracted |
 | Internal gains | occupants + all lighting and equipment power |
 | Heat pump / chiller | COP (EER) = eta x Carnot COP with 5 K approach on each side; eta fixed by one rating point. Defaults: EU Ecolabel minimum values (Decision 2007/742/EC): air/water COP 3.1 at A2/W35, brine/water 4.3 at B0/W35, water/water 5.1 at W10/W35; EER 2.2 (air), 3.0 (brine), 3.2 (water) at 35 C sink / 18 C supply. These are 2007 minimums, so conservative: enter the datasheet value (EN 14511) when known. Ground/water units run at their rating source/sink temperature unless given. |
@@ -93,6 +97,18 @@ A project has a site (`country`, optional `subdivision` such as a Swiss canton, 
 
 Comfort: `overheating_hours_operative` counts occupied hours with operative temperature above the cooling setpoint + 1 K, which an air system may not remove (hot surfaces); it points to shading rather than more cooling.
 
+### Check against measurements: LBNL Building 59
+
+`tools/b59_check.py` compares FENNEC with the metered HVAC electricity (fans + DX cooling) of the two rooftop units serving 1,630 m2 of LBNL Building 59, Berkeley, April-December 2019 (Luo et al. 2022, Dryad doi:10.7941/D1N33Q, CC0; data not in the repository). Hourly, 4,115 h with valid data:
+
+| Run | NMBE | CV(RMSE) | r |
+|---|---|---|---|
+| library loads, outdoor-air system (FENNEC default) | -88 % | 104 % | 0.64 |
+| library loads, all-air VAV with rule-of-thumb inputs | -71 % | 84 % | 0.78 |
+| measured loads and measured air-handler operation, all-air | -7 % | 44 % | 0.76 |
+
+With the system and its operation described, FENNEC meets the ASHRAE Guideline 14 hourly bias limit (+/-10 %) but not its scatter limit (30 %). The blind runs miss mostly because the fans ran 24/7 at 2x the outdoor airflow, and the library loads overpredict this building's plug loads by 78 % and lighting by 64 %. Envelope assumptions (orientation, glazing ratio 30-60 %, g-value, shading) changed the bias by about 1 point.
+
 ### Comparison with EN ISO 52016-1
 
 `tools/compare_pbe.py` runs the same case in [pyBuildingEnergy](https://github.com/EURAC-EEBgroup/pyBuildingEnergy) (EN ISO 52016-1 hourly method, development only). Example office, Chicago TMY3, infiltration only, no shading, air-temperature control: heating need 19.9 vs 26.1 kWh/m2 (-24 %), cooling need 45.5 vs 38.9 kWh/m2 (+17 %), hourly correlation 0.87 / 0.92, same monthly pattern. Differences come from the lumped vs per-element mass, the solar models and day types.
@@ -100,7 +116,8 @@ Comfort: `overheating_hours_operative` counts occupied hours with operative temp
 ## Limits
 
 - One thermal mass node per zone; zones uncoupled.
-- No domestic hot water; no latent loads.
+- No humidification; no process loads beyond the use profile; zone moisture is a steady-state balance per hour.
+- All-air rooms are fully mixed: stratified systems (underfloor air) deliver less cooling per m3 than FENNEC assumes, so reheat can be overstated. Heating of all-air systems is not yet checked against measurements.
 - Heat pump part-load and capacity loss at low outdoor temperature are not modelled.
 - Design conditions from one year of data are less extreme than ASHRAE's multi-year tables.
 

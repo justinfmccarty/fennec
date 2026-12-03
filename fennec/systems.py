@@ -63,13 +63,18 @@ def hp_eta(hp: HeatPump) -> float:
     return cop / float(carnot_heating(flow, src, hp.approach_K))
 
 
-def cop_heating(hp: HeatPump, em: Emitters, theta_e: np.ndarray, rh_pct: np.ndarray | None,
-                design_C: float) -> np.ndarray:
-    cop = hp_eta(hp) * carnot_heating(heating_flow_C(em, theta_e, design_C), hp_source_C(hp, theta_e), hp.approach_K)
+def cop_at_flow(hp: HeatPump, flow_C: np.ndarray, theta_e: np.ndarray, rh_pct: np.ndarray | None) -> np.ndarray:
+    """Hourly COP for a given flow temperature (space heating or hot water)."""
+    cop = hp_eta(hp) * carnot_heating(flow_C, hp_source_C(hp, theta_e), hp.approach_K)
     if hp.defrost and hp.source == "air" and rh_pct is not None:
         frost = (theta_e > DEFROST_T_RANGE[0]) & (theta_e <= DEFROST_T_RANGE[1]) & (rh_pct >= DEFROST_RH_MIN)
         cop = np.where(frost, cop - hp.defrost_cop_reduction, cop)
     return np.clip(cop, 1.0, hp.max_cop)
+
+
+def cop_heating(hp: HeatPump, em: Emitters, theta_e: np.ndarray, rh_pct: np.ndarray | None,
+                design_C: float) -> np.ndarray:
+    return cop_at_flow(hp, heating_flow_C(em, theta_e, design_C), theta_e, rh_pct)
 
 
 def chiller_sink_C(ch: Chiller, theta_e: np.ndarray) -> np.ndarray:
@@ -85,10 +90,13 @@ def chiller_eta(ch: Chiller) -> float:
     return eer / float(carnot_cooling(sup, sink, ch.approach_K))
 
 
-def eer_cooling(ch: Chiller, em: Emitters, theta_e: np.ndarray) -> np.ndarray:
-    sup = np.full_like(theta_e, em.cooling_supply(), dtype=float)
-    eer = chiller_eta(ch) * carnot_cooling(sup, chiller_sink_C(ch, theta_e), ch.approach_K)
+def eer_at_supply(ch: Chiller, supply_C: np.ndarray, theta_e: np.ndarray) -> np.ndarray:
+    eer = chiller_eta(ch) * carnot_cooling(supply_C, chiller_sink_C(ch, theta_e), ch.approach_K)
     return np.clip(eer, 0.5, ch.max_eer)
+
+
+def eer_cooling(ch: Chiller, em: Emitters, theta_e: np.ndarray) -> np.ndarray:
+    return eer_at_supply(ch, np.full_like(theta_e, em.cooling_supply(), dtype=float), theta_e)
 
 
 def heating_efficiency(sys_h, em: Emitters, theta_e, rh_pct, design_C) -> np.ndarray:
@@ -98,8 +106,18 @@ def heating_efficiency(sys_h, em: Emitters, theta_e, rh_pct, design_C) -> np.nda
     return np.full_like(theta_e, sys_h.efficiency, dtype=float)
 
 
-def cooling_efficiency(sys_c, em: Emitters, theta_e) -> np.ndarray:
+def hot_water_efficiency(sys_h, hot_C: float, theta_e, rh_pct) -> np.ndarray:
+    """Useful heat / final energy for hot water at ``hot_C``."""
+    if isinstance(sys_h, HeatPump):
+        return cop_at_flow(sys_h, np.full_like(theta_e, hot_C, dtype=float), theta_e, rh_pct)
+    return np.full_like(theta_e, sys_h.efficiency, dtype=float)
+
+
+def cooling_efficiency(sys_c, em: Emitters, theta_e, supply_C: float | None = None) -> np.ndarray:
+    """Cold delivered / final energy; ``supply_C`` overrides the emitter supply temperature."""
     if isinstance(sys_c, Chiller):
+        if supply_C is not None:
+            return eer_at_supply(sys_c, np.full_like(theta_e, supply_C, dtype=float), theta_e)
         return eer_cooling(sys_c, em, theta_e)
     if isinstance(sys_c, DistrictCooling):
         return np.full_like(theta_e, sys_c.efficiency, dtype=float)

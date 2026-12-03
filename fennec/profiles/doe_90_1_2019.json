@@ -3,7 +3,7 @@
  "source": "NREL openstudio-standards, https://github.com/NREL/openstudio-standards",
  "licence": "BSD-3-Clause style, OpenStudio(R), Copyright (c) 2008-2023, Alliance for Sustainable Energy, LLC",
  "commit": "v0.6.3",
- "mapping": "* One representative space type per building type (whole-building type for\n  offices, otherwise the main occupied space); no area weighting.\n* Day types: weekday = Wkdy|Default, saturday = Sat|Wknd|Default,\n  sunday (and holidays) = Sun|Wknd|Hol|Default; design days ignored.\n  Schedules with seasonal rules use the rule valid on 15 March.\n* Setpoints: occupied = max (heating) / min (cooling) of the weekday schedule,\n  setback = min / max over all day types; hours closer to the occupied value\n  than to the setback count as \"on\".\n* Sensible heat per person: 70 W (the data gives activity levels only).\n* Mechanical ventilation: per person + per area rates (ASHRAE 62.1 values in\n  the data), running while occupied.\n* Units: W/ft2 x 10.7639 -> W/m2; people per 1000 ft2 -> m2/person;\n  cfm/ft2 x 18.288 -> m3/h per m2.",
+ "mapping": "* One representative space type per building type (whole-building type for\n  offices, otherwise the main occupied space); no area weighting.\n* Day types: weekday = Wkdy|Default, saturday = Sat|Wknd|Default,\n  sunday (and holidays) = Sun|Wknd|Hol|Default; design days ignored.\n  Schedules with seasonal rules use the rule valid on 15 March.\n* Setpoints: occupied = max (heating) / min (cooling) of the weekday schedule,\n  setback = min / max over all day types; hours closer to the occupied value\n  than to the setback count as \"on\".\n* Sensible heat per person: 70 W (the data gives activity levels only).\n* Mechanical ventilation: per person + per area rates (ASHRAE 62.1 values in\n  the data), running while occupied.\n* Domestic hot water: litres per person and day = service water heating peak\n  flow per area x the sum of the weekday SWH schedule x m2 per person (the\n  draw is then spread by FENNEC over occupied hours); space types without\n  SWH data get 0.\n* Units: W/ft2 x 10.7639 -> W/m2; people per 1000 ft2 -> m2/person;\n  cfm/ft2 x 18.288 -> m3/h per m2; gal/h per ft2 x 3.78541 / 0.0929 -> L/h per m2.",
  "profiles": {
   "SmallOffice": {
    "use_profile": {
@@ -501,7 +501,7 @@
     "cooling_setback_C": 29.44
    },
    "ventilation_airflow_m3_h_m2": 1.5545,
-   "dhw_L_per_person_day": 0.0,
+   "dhw_L_per_person_day": 2.93,
    "notes": []
   },
   "MediumOffice": {
@@ -1000,7 +1000,7 @@
     "cooling_setback_C": 26.7
    },
    "ventilation_airflow_m3_h_m2": 1.5545,
-   "dhw_L_per_person_day": 0.0,
+   "dhw_L_per_person_day": 3.63,
    "notes": []
   },
   "LargeOffice": {
@@ -1499,7 +1499,7 @@
     "cooling_setback_C": 24.0
    },
    "ventilation_airflow_m3_h_m2": 1.5545,
-   "dhw_L_per_person_day": 0.0,
+   "dhw_L_per_person_day": 1.97,
    "notes": []
   },
   "PrimarySchool": {
@@ -2998,7 +2998,7 @@
     "cooling_setback_C": 24.0
    },
    "ventilation_airflow_m3_h_m2": 1.4237,
-   "dhw_L_per_person_day": 0.0,
+   "dhw_L_per_person_day": 25.25,
    "notes": [
     "setpoints from the prototype's building schedules (HotelLarge HTGSETP_SCH, HotelLarge CLGSETP_SCH)"
    ]
@@ -3499,7 +3499,7 @@
     "cooling_setback_C": 24.0
    },
    "ventilation_airflow_m3_h_m2": 0.0,
-   "dhw_L_per_person_day": 0.0,
+   "dhw_L_per_person_day": 31.04,
    "notes": [
     "no ventilation rate in the source"
    ]
@@ -4000,7 +4000,7 @@
     "cooling_setback_C": 24.4
    },
    "ventilation_airflow_m3_h_m2": 0.0,
-   "dhw_L_per_person_day": 0.0,
+   "dhw_L_per_person_day": 66.33,
    "notes": [
     "no ventilation rate in the source"
    ]
