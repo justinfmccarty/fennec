@@ -29,7 +29,6 @@ import numpy as np
 import pandas as pd
 
 from .model import Project, Zone
-from .sizing import design_loads
 
 PBE_VERSION = "2.3.0"
 
@@ -82,11 +81,16 @@ def _day(profile) -> dict:
     return {"weekday": list(profile.weekday), "weekend": list(profile.weekend)}
 
 
-def zone_to_bui(project: Project, zone: Zone) -> dict:
-    """Translate one FENNEC zone into a pbe single-zone building object."""
+def zone_to_bui(project: Project, zone: Zone, capacity_W: tuple[float, float]) -> dict:
+    """Translate one FENNEC zone into a pbe single-zone building object.
+
+    ``capacity_W`` = (heating, cooling) maximum power delivered to the zone.
+    """
     use = project.use(zone.use_profile)
     a = zone.net_floor_area_m2
-    design = design_loads(project, zone)
+    heat_W, cool_W = (float(c) for c in capacity_W)
+    if not (math.isfinite(heat_W) and math.isfinite(cool_W)) or heat_W < 0 or cool_W < 0:
+        raise ValueError(f"zone {zone.name}: capacities must be finite and >= 0, got {capacity_W}")
 
     surfaces = []
     for s in zone.surfaces:
@@ -136,8 +140,8 @@ def zone_to_bui(project: Project, zone: Zone) -> dict:
             "units": "°C",
         },
         "system_capacities": {
-            "heating_capacity": design["heating_W"],
-            "cooling_capacity": design["cooling_W"],
+            "heating_capacity": heat_W,
+            "cooling_capacity": cool_W,
             "units": "W",
         },
         "airflow_rates": {"infiltration_rate": zone.infiltration_ach, "units": "ACH"},
@@ -248,19 +252,19 @@ class ZoneRun:
     annual: pd.Series             # pbe annual results
     profiles: pd.DataFrame        # schedules pbe applied, aligned to `hourly`
     bui: dict                     # building object sent to pbe
-    design: dict = field(default_factory=dict)  # capacities used
+    capacity_W: tuple[float, float] = (0.0, 0.0)  # (heating, cooling) used
     orientation_changes: list[dict] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     issues: list[dict] = field(default_factory=list)
 
 
-def run_zone(project: Project, zone: Zone, quiet: bool = True) -> ZoneRun:
+def run_zone(project: Project, zone: Zone, capacity_W: tuple[float, float], quiet: bool = True) -> ZoneRun:
     """Run pbe's EN ISO 52016-1 hourly calculation for one zone."""
     check_version()
     import pybuildingenergy as pybui
     from pybuildingenergy.source.utils import ISO52016
 
-    bui = zone_to_bui(project, zone)
+    bui = zone_to_bui(project, zone, capacity_W)
     with _pbe_session(project.site.country, project.run.calendar_year, quiet) as gen_cls:
         checked, issues = pybui.sanitize_and_validate_BUI(bui, fix=True)
         errors = [i for i in issues if i.get("level") == "ERROR"]
@@ -300,7 +304,7 @@ def run_zone(project: Project, zone: Zone, quiet: bool = True) -> ZoneRun:
     annual_s = annual.iloc[:, 0] if isinstance(annual, pd.DataFrame) and annual.shape[1] == 1 else annual
     return ZoneRun(
         zone=zone.name, hourly=hourly, annual=annual_s, profiles=prof, bui=checked,
-        issues=_relevant(issues), design=design_loads(project, zone),
+        issues=_relevant(issues), capacity_W=(float(capacity_W[0]), float(capacity_W[1])),
         orientation_changes=orientation_changes(zone), notes=notes,
     )
 
@@ -375,7 +379,7 @@ def _scale_map(rows: list[dict], peak_kW: float, margin: float, src_pick, target
     return df.to_dict("records"), factor
 
 
-def heat_pump_config(hp, peak_heat_kW: float, peak_cool_kW: float) -> dict:
+def heat_pump_config(hp, peak_heat_kW: float, peak_cool_kW: float, design_outdoor_C: float) -> dict:
     heat_map, cool_map = _reference_maps(hp.source_type)
     heat_map = hp.heating_performance_map or heat_map
     cool_map = hp.cooling_performance_map or cool_map
@@ -388,7 +392,7 @@ def heat_pump_config(hp, peak_heat_kW: float, peak_cool_kW: float) -> dict:
         "cooling_enabled": bool(hp.cooling) and peak_cool_kW > 0,
         "dhw_enabled": False,
         "bin_width_C": hp.bin_width_C,
-        "design_outdoor_temperature_C": hp.design_outdoor_temperature_C,
+        "design_outdoor_temperature_C": design_outdoor_C,
         "heating_sink_temp_at_design_C": hp.heating_sink_temp_at_design_C,
         "heating_sink_temp_at_cutoff_C": hp.heating_sink_temp_at_cutoff_C,
         "heating_cutoff_temperature_C": hp.heating_cutoff_temperature_C,

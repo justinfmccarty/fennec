@@ -171,7 +171,9 @@ class HeatPump(_Base):
     cooling_performance_map: list[dict] | None = None
     cooling: bool = True
     sizing_margin: float = Field(1.1, gt=0)
-    design_outdoor_temperature_C: float = -8.0
+    design_outdoor_temperature_C: float | None = Field(
+        None, description="defaults to the heating design temperature (99.6 % from the weather file)"
+    )
     heating_sink_temp_at_design_C: float = 35.0
     heating_sink_temp_at_cutoff_C: float = 25.0
     heating_cutoff_temperature_C: float = 15.0
@@ -181,19 +183,16 @@ class HeatPump(_Base):
 
 
 class Capacity(_Base):
-    """Maximum heating/cooling power delivered to the zone.
+    """Maximum heating/cooling power delivered to the zone [W].
 
-    Leave ``heating_W`` / ``cooling_W`` empty to use FENNEC's rule-of-thumb
-    design loads (see ``fennec.sizing``). Unlimited capacity is not an option:
-    with operative-temperature control and thermal mass it produces
-    unrealistic recovery peaks.
+    Leave empty to let FENNEC size it (``fennec.sizing``): the smallest
+    capacity that keeps occupied unmet hours within ``project.sizing``.
+    Unlimited capacity is not an option: with operative-temperature control it
+    produces single-hour spikes of several hundred W/m2.
     """
 
-    heating_W: float | None = Field(None, gt=0)
-    cooling_W: float | None = Field(None, gt=0)
-    design_outdoor_heating_C: float = -8.0
-    design_outdoor_cooling_C: float = 32.0
-    heating_reheat_factor: float = Field(1.25, ge=1.0, description="allowance for setback recovery")
+    heating_W: float | None = Field(None, ge=0)
+    cooling_W: float | None = Field(None, ge=0)
 
 
 class Systems(_Base):
@@ -247,6 +246,24 @@ class Weather(_Base):
     epw_path: str
 
 
+class SizingSettings(_Base):
+    """Capacity sizing: smallest capacity meeting an unmet-hours limit.
+
+    Default follows ASHRAE 90.1 (300 occupied unmet hours a year), split
+    equally between heating and cooling. An hour is unmet when the operative
+    temperature is more than ``tolerance_K`` outside the setpoint in force.
+    """
+
+    unmet_hours_heating: float = Field(150, ge=0)
+    unmet_hours_cooling: float = Field(150, ge=0)
+    tolerance_K: float = Field(1.0, gt=0)
+    relative_precision: float = Field(0.05, gt=0, lt=0.5)
+    heating_design_temperature_C: float | None = Field(
+        None, description="overrides the 99.6 % value computed from the weather file"
+    )
+    max_runs: int = Field(14, ge=3)
+
+
 class RunSettings(_Base):
     calendar_year: int = Field(
         2025,
@@ -267,6 +284,7 @@ class Project(_Base):
     site: Site
     weather: Weather
     run: RunSettings = Field(default_factory=RunSettings)
+    sizing: SizingSettings = Field(default_factory=SizingSettings)
     opaque_constructions: list[OpaqueConstruction]
     window_constructions: list[WindowConstruction] = Field(default_factory=list)
     use_profiles: list[UseProfile]

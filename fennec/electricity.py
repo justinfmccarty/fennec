@@ -17,6 +17,7 @@ import pandas as pd
 
 from .adapter_pbe import ZoneRun, heat_pump_config, run_heat_pump
 from .model import Project, Zone
+from .sizing import design_conditions, unmet_hours
 
 W_TO_KWH = 1.0 / 1000.0  # pbe hourly values are W averaged over 1 h
 
@@ -78,7 +79,12 @@ def zone_electricity(project: Project, zone: Zone, zr: ZoneRun) -> tuple[pd.Data
 
     hp = zone.systems.heat_pump
     peak_h, peak_c = float(out["Q_H_kWh"].max()), float(out["Q_C_kWh"].max())
-    cfg = heat_pump_config(hp, peak_h, peak_c)
+    t_design = hp.design_outdoor_temperature_C
+    if t_design is None:
+        st = project.sizing
+        t_design = st.heating_design_temperature_C if st.heating_design_temperature_C is not None \
+            else design_conditions(project).heating_dry_bulb_C
+    cfg = heat_pump_config(hp, peak_h, peak_c, t_design)
     res = run_heat_pump(cfg, out["T_ext_C"], out["Q_H_kWh"],
                         out["Q_C_kWh"] if cfg["cooling_enabled"] else out["Q_C_kWh"] * 0.0)
     bw = cfg["bin_width_C"]
@@ -95,8 +101,11 @@ def zone_electricity(project: Project, zone: Zone, zr: ZoneRun) -> tuple[pd.Data
     out["E_total_kWh"] = out[["E_heat_kWh", "E_cool_kWh", "E_fans_kWh", "E_light_kWh", "E_equip_kWh"]].sum(axis=1)
 
     s = res.summary
+    uh, uc = unmet_hours(zone, h, p, project.sizing.tolerance_K)
     info = {
-        "capacity": zr.design,
+        "unmet_hours_heating": uh,
+        "unmet_hours_cooling": uc,
+        "capacity_W": {"heating": zr.capacity_W[0], "cooling": zr.capacity_W[1]},
         "orientation_changes": zr.orientation_changes,
         "notes": zr.notes,
         "heat_pump": {

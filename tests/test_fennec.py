@@ -8,7 +8,7 @@ from pydantic import ValidationError
 import fennec as fn
 from fennec.adapter_pbe import snap_orientation, zone_to_bui
 from fennec.electricity import _bins_to_hours
-from fennec.sizing import design_loads, h_transmission_W_K, h_ventilation_W_K
+from fennec.sizing import h_transmission_W_K, h_ventilation_W_K, heating_design_load_W, unmet_hours
 
 EXAMPLE = Path(__file__).parents[1] / "examples" / "office_floor.json"
 
@@ -72,7 +72,7 @@ def test_json_schema_available():
 # ---------------------------------------------------------------- adapter
 
 def test_gross_area_minus_windows(project):
-    bui = zone_to_bui(project, project.zones[0])
+    bui = zone_to_bui(project, project.zones[0], (1.0, 1.0))
     by_name = {s["name"]: s for s in bui["building_surface"]}
     assert by_name["wall_N"]["area"] == pytest.approx(105 - 42)
     assert by_name["wall_N window 1"]["area"] == pytest.approx(42)
@@ -81,11 +81,12 @@ def test_gross_area_minus_windows(project):
     assert total_facade == pytest.approx(2 * 105 + 2 * 52.5)
 
 
-def test_capacities_are_finite(project):
-    bui = zone_to_bui(project, project.zones[0])
+def test_capacities_passed_and_checked(project):
+    bui = zone_to_bui(project, project.zones[0], (9000, 50000))
     cap = bui["building_parameters"]["system_capacities"]
-    assert 0 < cap["heating_capacity"] < 1e6
-    assert 0 < cap["cooling_capacity"] < 1e6
+    assert (cap["heating_capacity"], cap["cooling_capacity"]) == (9000, 50000)
+    with pytest.raises(ValueError, match="finite"):
+        zone_to_bui(project, project.zones[0], (float("inf"), 1.0))
 
 
 @pytest.mark.parametrize("tilt,az,expected", [
@@ -111,13 +112,11 @@ def test_heat_loss_coefficients_by_hand(project):
     assert h_ventilation_W_K(z) == pytest.approx(expected_ve)
 
 
-def test_user_capacity_overrides(project):
-    d = _raw()
-    d["zones"][0]["systems"]["capacity"] = {"heating_W": 5000, "cooling_W": 9000}
-    p = fn.load(d)
-    dl = design_loads(p, p.zones[0])
-    assert (dl["heating_W"], dl["cooling_W"]) == (5000, 9000)
-    assert dl["heating_source"] == "user"
+def test_heating_design_load_by_hand(project):
+    z = project.zones[0]
+    h = h_transmission_W_K(project, z) + h_ventilation_W_K(z)
+    assert heating_design_load_W(project, z, -4.3) == pytest.approx(h * (21 + 4.3))
+    assert heating_design_load_W(project, z, 25.0) == 0.0
 
 
 # ---------------------------------------------------------------- metrics
@@ -159,9 +158,14 @@ def test_bins_to_hours_conserves_bin_energy():
 
 # ---------------------------------------------------------------- full run
 
+FIXED = (9000.0, 50000.0)  # close to the sized values; keeps these tests to one simulation
+
+
 @pytest.fixture(scope="module")
 def result(project):
-    return fn.run(project)
+    p = project.model_copy(deep=True)
+    p.zones[0].systems.capacity.heating_W, p.zones[0].systems.capacity.cooling_W = FIXED
+    return fn.run(p)
 
 
 @pytest.mark.slow
@@ -216,10 +220,12 @@ def test_leap_weather_file_noted(result):
 
 @pytest.mark.slow
 def test_loads_respect_capacity(result):
-    cap = result.info["floor"]["capacity"]
+    cap = result.info["floor"]["capacity_W"]
+    assert (cap["heating"], cap["cooling"]) == FIXED
+    assert result.sizing is None
     z = result.zones["floor"]
-    assert z["Q_H_zone_kWh"].max() <= cap["heating_W"] / 1000 * 1.001
-    assert z["Q_C_zone_kWh"].max() <= cap["cooling_W"] / 1000 * 1.001
+    assert z["Q_H_zone_kWh"].max() <= cap["heating"] / 1000 * 1.001
+    assert z["Q_C_zone_kWh"].max() <= cap["cooling"] / 1000 * 1.001
 
 
 @pytest.mark.slow

@@ -11,6 +11,7 @@ import pandas as pd
 from .adapter_pbe import run_zone
 from .electricity import zone_electricity
 from .model import Project
+from .sizing import Sizing, needs_sizing, size
 
 ENERGY_COLUMNS = [
     "Q_H_kWh", "Q_C_kWh", "Q_H_zone_kWh", "Q_C_zone_kWh", "Q_H_ahu_kWh", "Q_C_ahu_kWh",
@@ -24,6 +25,7 @@ class Results:
     floor_area_m2: float
     zones: dict[str, pd.DataFrame]          # hourly per zone
     info: dict[str, dict] = field(default_factory=dict)
+    sizing: Sizing | None = None            # set when FENNEC sized capacities in this run
 
     @property
     def hourly(self) -> pd.DataFrame:
@@ -53,14 +55,17 @@ class Results:
         return {
             "project": self.project,
             "floor_area_m2": self.floor_area_m2,
-            "heating_need_kWh_m2": a["Q_H_kWh"] / self.floor_area_m2,
-            "cooling_need_kWh_m2": a["Q_C_kWh"] / self.floor_area_m2,
+            "heating_need_kWh_m2": float(a["Q_H_kWh"] / self.floor_area_m2),
+            "cooling_need_kWh_m2": float(a["Q_C_kWh"] / self.floor_area_m2),
+            "unmet_hours_heating": int(sum(i["unmet_hours_heating"] for i in self.info.values())),
+            "unmet_hours_cooling": int(sum(i["unmet_hours_cooling"] for i in self.info.values())),
             "electricity_kWh": {k[2:-4]: float(a[k]) for k in ENERGY_COLUMNS if k.startswith("E_")},
             "electricity_kWh_m2": float(a["E_total_kWh"] / self.floor_area_m2),
             "peak_electricity_kW": float(h["E_total_kWh"].max()),
             "peak_heating_kW": float(h["Q_H_kWh"].max()),
             "peak_cooling_kW": float(h["Q_C_kWh"].max()),
             "zones": self.info,
+            "sizing": None if self.sizing is None else self.sizing.summary().to_dict(orient="index"),
         }
 
     def to_csv(self, folder: str | Path) -> Path:
@@ -82,16 +87,27 @@ class Results:
 
 
 def run(project: Project, quiet: bool = True) -> Results:
-    """Simulate every zone (thermally uncoupled) and build the electricity profile."""
+    """Simulate every zone (thermally uncoupled) and build the electricity profile.
+
+    Zones without capacities are sized first (``fennec.sizing``), which takes
+    several simulations per zone. For parametric studies, size once with
+    ``fennec.size`` and ``Sizing.apply``, then run the variants with fixed
+    capacities and check their unmet hours.
+    """
+    sizing = None
+    if any(needs_sizing(z) for z in project.zones):
+        sizing = size(project, quiet=quiet)
+        project = sizing.apply(project)
     zones, info = {}, {}
     for zone in project.zones:
-        zr = run_zone(project, zone, quiet=quiet)
+        cap = zone.systems.capacity
+        zr = run_zone(project, zone, (cap.heating_W, cap.cooling_W or 0.0), quiet=quiet)
         df, zinfo = zone_electricity(project, zone, zr)
         zones[zone.name] = df
         zinfo["pbe_issues"] = zr.issues
         info[zone.name] = zinfo
     area = sum(z.net_floor_area_m2 for z in project.zones)
-    return Results(project.name, area, zones, info)
+    return Results(project.name, area, zones, info, sizing)
 
 
 def _run_one(project_json: str) -> Results:
