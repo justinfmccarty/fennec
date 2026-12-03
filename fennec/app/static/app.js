@@ -35,12 +35,12 @@ async function init() {
   for (const [k, p] of Object.entries(o.envelope_presets)) $("preset").add(new Option(p.label, k));
   $("preset").add(new Option("Custom", "custom"));
   const d = o.defaults;
-  for (const k of ["length_m", "width_m", "floors", "floor_height_m", "rotation_deg", "shading_factor", "u_wall", "u_roof",
+  for (const k of ["length_m", "width_m", "floors", "floor_height_m", "rotation_deg", "perimeter_depth_m", "shading_factor", "u_wall", "u_roof",
     "u_floor", "u_window", "g_window", "infiltration_ach", "supply_airflow_m3_h_m2"]) $(k).value = d[k];
   for (const f of ["N", "E", "S", "W"]) $(`wwr_${f}`).value = Math.round(d.wwr[f] * 100);
   $("heat_recovery").value = Math.round(d.heat_recovery * 100);
   $("minimum_flow_fraction").value = Math.round(d.minimum_flow_fraction * 100);
-  for (const k of ["ground", "mass", "heating", "emitters", "cooling", "air_system"]) $(k).value = d[k];
+  for (const k of ["ground", "zoning", "mass", "heating", "emitters", "cooling", "air_system"]) $(k).value = d[k];
   $("blinds").checked = d.blinds; $("dhw").checked = d.dhw;
   for (const [k, v] of Object.entries({ weekday_start: 7, weekday_end: 19, saturday_start: 8, saturday_end: 14 })) $(k).value = v;
   $("preset").value = "new_build";
@@ -52,7 +52,7 @@ async function init() {
 
 function addWeather(w) {
   S.weather[w.id] = w;
-  const label = `${w.city}${w.country ? " (" + w.country + ")" : ""} — ${w.source}`;
+  const label = `${w.city}${w.country && !w.city.endsWith(")") ? " (" + w.country + ")" : ""} — ${w.source}`;
   const opt = new Option(label, w.id);
   $("weather").add(opt);
   return opt;
@@ -97,6 +97,7 @@ function toggles() {
   const allAir = $("air_system").value === "all_air";
   document.querySelectorAll(".allair").forEach((el) => el.classList.toggle("hidden", !allAir));
   $("emitters").disabled = allAir;
+  document.querySelectorAll(".depth").forEach((el) => el.classList.toggle("hidden", $("zoning").value !== "perimeter_core"));
 }
 
 /* plan sketch: box, north arrow, glazing per facade */
@@ -115,6 +116,13 @@ function sketch() {
     g += `<text x="${lx}" y="${ly}" text-anchor="middle" transform="rotate(${-rot} ${lx} ${ly - 4})" font-size="7">${f} ${Math.round(r * 100)}%</text>`;
   }
   const area = L * W * (+$("floors").value || 1);
+  const d = ($("zoning").value === "perimeter_core" ? (+$("perimeter_depth_m").value || 0) : 0) * s;
+  if (d > 0 && w > 2 * d && h > 2 * d) {
+    const c = [[-w / 2 + d, -h / 2 + d], [w / 2 - d, -h / 2 + d], [w / 2 - d, h / 2 - d], [-w / 2 + d, h / 2 - d]];
+    const o = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]];
+    g += `<rect x="${c[0][0]}" y="${c[0][1]}" width="${w - 2 * d}" height="${h - 2 * d}" fill="#fff" stroke="#000" stroke-width="0.8"/>`;
+    for (let i = 0; i < 4; i++) g += `<line x1="${o[i][0]}" y1="${o[i][1]}" x2="${c[i][0]}" y2="${c[i][1]}" stroke="#000" stroke-width="0.8"/>`;
+  }
   $("sketch").innerHTML = `<svg viewBox="-120 -62 240 124" role="img" aria-label="Plan of the box">
     <g transform="rotate(${rot})"><rect x="${-w / 2}" y="${-h / 2}" width="${w}" height="${h}" fill="var(--grey-1)" stroke="#000" stroke-width="1.5"/>${g}</g>
     <g transform="translate(108 -42)"><line x1="0" y1="9" x2="0" y2="-8" stroke="#000" stroke-width="1"/><path d="M-3 -3 L0 -10 L3 -3 Z"/><text x="0" y="17" text-anchor="middle" font-size="7" font-weight="700">N</text></g>
@@ -128,6 +136,7 @@ function collect() {
     country: $("country").value.trim().toUpperCase(), subdivision: $("subdivision").value.trim() || null,
     length_m: num("length_m"), width_m: num("width_m"), floors: num("floors"), floor_height_m: num("floor_height_m"),
     rotation_deg: num("rotation_deg"), shading_factor: num("shading_factor"), blinds: $("blinds").checked,
+    zoning: $("zoning").value, perimeter_depth_m: num("perimeter_depth_m"),
     wwr: Object.fromEntries(["N", "E", "S", "W"].map((f) => [f, num(`wwr_${f}`) / 100])),
     ground: $("ground").value, u_wall: num("u_wall"), u_roof: num("u_roof"), u_floor: num("u_floor"),
     u_window: num("u_window"), g_window: num("g_window"), mass: $("mass").value, infiltration_ach: num("infiltration_ach"),
@@ -255,7 +264,7 @@ function render(r, req) {
   const hp = Math.max(sz.heating_kW || 0, r.plant_load_kW.heating || 0), cp = Math.max(sz.cooling_kW || 0, r.plant_load_kW.cooling || 0);
   $("results").innerHTML = `
     <section class="section"><header><span class="no">06</span><h2>${esc(req.box.name)}</h2>
-      <span class="aside">${fmt(a)} m² · ${esc(r.systems.heating_system)} · ${esc(r.systems.cooling_system)} · ${r.systems.air_system.replace(/_/g, " ")}</span></header>
+      <span class="aside">${fmt(a)} m² · ${r.zones.length} zone${r.zones.length > 1 ? "s" : ""} · ${esc(r.systems.heating_system)} · ${esc(r.systems.cooling_system)} · ${r.systems.air_system.replace(/_/g, " ")}</span></header>
       ${cold ? `<div class="warn"><b>Cold climate (heating design ${fmt(r.design_conditions.heating_99_6_C, 1)} °C).</b> FENNEC overstates heating here against EnergyPlus (up to +80 % with outdoor air, more with all-air reheat). Read heating as an upper estimate.</div>` : ""}
       <div class="kpis">
         ${kpi("Heating", k.heating_plant_kWh_m2, `kWh/m²·a delivered · room need ${fmt(k.heating_need_kWh_m2, 1)}`, "heat", 1)}
@@ -265,7 +274,7 @@ function render(r, req) {
         ${kpi("Heating plant", hp, `kW · ${fmt(1000 * hp / a)} W/m²`, "heat", 1)}
         ${kpi("Cooling plant", cp, `kW · ${fmt(1000 * cp / a)} W/m²`, "cool", 1)}
         ${kpi("Peak electricity", k.peak_electricity_W_m2, "W/m²", "", 0)}
-        ${kpi("Unmet hours", (k.unmet_hours_heating || 0) + (k.unmet_hours_cooling || 0), `occupied h · ${k.unmet_hours_heating} heat / ${k.unmet_hours_cooling} cool`)}
+        ${kpi("Unmet hours", (k.unmet_hours_heating || 0) + (k.unmet_hours_cooling || 0), `occupied h, worst zone · ${k.unmet_hours_heating} heat / ${k.unmet_hours_cooling} cool`)}
       </div>
       <div class="actions" style="margin-top:20px">
         <button class="secondary" id="save">Save as variant</button>
@@ -292,7 +301,7 @@ function render(r, req) {
           <tr><td>Seasonal efficiency (COP / EER)</td><td>${eff(k.seasonal_heating_efficiency)}</td><td>${eff(k.seasonal_cooling_efficiency)}</td></tr>
           <tr><td>Hot-water plant</td><td>${fmt(r.plant_load_kW.dhw, 1)} kW</td><td></td></tr>
         </tbody></table>
-        <p class="small">Heating capacity is never below the steady design load (${sz.heating_limited_by === "design_load" ? "it sets the size here" : "the unmet-hours search set the size here"}). Overheating: ${fmt(k.overheating_hours_operative)} occupied hours above the cooling setpoint (operative temperature).</p>
+        <p class="small">Heating capacity is never below the steady design load (${(sz.heating_limited_by || []).includes("design_load") ? "it sets the size here" : "the unmet-hours search set the size here"}). Overheating: ${fmt(k.overheating_hours_operative)} occupied hours above the cooling setpoint (operative temperature).</p>
       </section>
       <section class="section"><header><span class="no">12</span><h2>Energy</h2><span class="aside">per year</span></header>
         <table><thead><tr><th>Electricity</th><th>kWh</th><th>kWh/m²</th><th>share</th></tr></thead><tbody>${elRows}
@@ -300,7 +309,11 @@ function render(r, req) {
         <table style="margin-top:16px"><thead><tr><th>Final energy by carrier</th><th>kWh</th><th>kWh/m²</th></tr></thead><tbody>${fe}</tbody></table>
       </section>
     </div>
-    <section class="section notes"><header><span class="no">13</span><h2>Read with care</h2></header>
+    ${r.zones.length > 1 ? `<section class="section"><header><span class="no">13</span><h2>Zones</h2><span class="aside">each spans all floors; no heat exchange between zones</span></header>
+      <table><thead><tr><th>Zone</th><th>Area m²</th><th>Heating kWh/m²</th><th>Cooling kWh/m²</th><th>Heating W/m²</th><th>Cooling W/m²</th><th>Unmet h heat / cool</th><th>Overheating h</th></tr></thead><tbody>
+      ${r.zones.map((z) => `<tr><td>${esc(z.name.replace("_", " "))}</td><td>${fmt(z.area_m2)}</td><td class="pos">${fmt(z.heating_kWh_m2, 1)}</td><td class="neg">${fmt(z.cooling_kWh_m2, 1)}</td><td>${fmt(z.heating_W_m2)}</td><td>${fmt(z.cooling_W_m2)}</td><td>${z.unmet_hours_heating} / ${z.unmet_hours_cooling}</td><td>${fmt(z.overheating_hours)}</td></tr>`).join("")}
+      </tbody></table><p class="small">Capacities are sized per zone (room side). Delivered heating and cooling include outdoor air and latent loads.</p></section>` : ""}
+    <section class="section notes"><header><span class="no">${r.zones.length > 1 ? 14 : 13}</span><h2>Read with care</h2></header>
       <div class="two"><div><div class="label">Limits</div><ul>${r.limits.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
         <div class="label" style="margin-top:12px">Not modelled</div><ul>${r.not_modelled.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>
       <div><div class="label">Box assumptions</div><ul>${r.assumptions.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
@@ -322,17 +335,7 @@ async function download(path, req, filename) {
 }
 
 /* ---------------- variants ---------------- */
-function saveVariant(r, req) {
-  S.variants.push({ name: req.box.name, r, req: JSON.parse(JSON.stringify(req)) });
-  $("nvar").textContent = `(${S.variants.length})`;
-  const m = /^(.*?)([A-Z])$/.exec(req.box.name);
-  if (m) $("name").value = m[1] + String.fromCharCode(Math.min(90, m[2].charCodeAt(0) + 1));
-  renderCompare();
-}
-
-function renderCompare() {
-  if (!S.variants.length) { $("compare").innerHTML = `<p class="small">Run a case and press <b>Save as variant</b>. Change one input, run again, save again: the table shows what the change does.</p>`; return; }
-  const rows = [
+const COMPARE_ROWS = [
     ["Heating delivered", (r) => r.kpi.heating_plant_kWh_m2, "kWh/m²", 1], ["Cooling delivered", (r) => r.kpi.cooling_plant_kWh_m2, "kWh/m²", 1],
     ["  room heating need", (r) => r.kpi.heating_need_kWh_m2, "kWh/m²", 1], ["  room cooling need", (r) => r.kpi.cooling_need_kWh_m2, "kWh/m²", 1],
     ["Latent cooling", (r) => r.kpi.latent_cooling_kWh_m2, "kWh/m²", 1], ["Hot water", (r) => r.kpi.dhw_kWh_m2, "kWh/m²", 1],
@@ -344,8 +347,21 @@ function renderCompare() {
     ["Cooling plant", (r) => 1000 * Math.max(r.sizing ? r.sizing.cooling_kW : 0, r.plant_load_kW.cooling) / r.floor_area_m2, "W/m²", 0],
     ["Peak electricity", (r) => r.kpi.peak_electricity_W_m2, "W/m²", 0],
     ["Overheating hours", (r) => r.kpi.overheating_hours_operative, "h", 0],
+    ["Unmet hours, worst zone", (r) => r.kpi.unmet_hours_heating + r.kpi.unmet_hours_cooling, "h", 0],
     ["Floor area", (r) => r.floor_area_m2, "m²", 0],
   ];
+
+function saveVariant(r, req) {
+  S.variants.push({ name: req.box.name, r, req: JSON.parse(JSON.stringify(req)) });
+  $("nvar").textContent = `(${S.variants.length})`;
+  const m = /^(.*?)([A-Z])$/.exec(req.box.name);
+  if (m) $("name").value = m[1] + String.fromCharCode(Math.min(90, m[2].charCodeAt(0) + 1));
+  renderCompare();
+}
+
+function renderCompare() {
+  if (!S.variants.length) { $("compare").innerHTML = `<p class="small">Run a case and press <b>Save as variant</b>. Change one input, run again, save again: the table shows what the change does.</p>`; return; }
+  const rows = COMPARE_ROWS;
   const base = S.variants[0].r;
   const head = S.variants.map((v, i) => `<th>${esc(v.name)}${i ? "" : " <span class='unit'>base</span>"}<br><button class="secondary" style="padding:2px 8px;font-size:.75rem" data-rm="${i}">remove</button> <button class="secondary" style="padding:2px 8px;font-size:.75rem" data-load="${i}">load</button></th>`).join("");
   const body = rows.map(([label, f, unit, d]) => {
@@ -376,8 +392,13 @@ function diffs() {
   return out;
 }
 
-function loadInputs(req) {
-  const b = req.box; $("weather").value = req.weather_id;
+async function loadInputs(req) {
+  const b = req.box;
+  if (![...$("weather").options].some((o) => o.value === req.weather_id)) {
+    if (req.weather_id.startsWith("st:")) await fetchStation(req.weather_id.slice(3), req.weather_id.slice(3));
+    else alert("This variant used an uploaded weather file that is not on the server any more: upload it again.");
+  }
+  if ([...$("weather").options].some((o) => o.value === req.weather_id)) $("weather").value = req.weather_id;
   for (const [k, v] of Object.entries(b)) {
     if (k === "wwr") { for (const f of ["N", "E", "S", "W"]) $(`wwr_${f}`).value = Math.round(v[f] * 100); continue; }
     if (k === "hours") continue;
@@ -386,7 +407,8 @@ function loadInputs(req) {
   }
   $("own_hours").checked = !!b.hours;
   if (b.hours) for (const [k, v] of Object.entries(b.hours)) { const el = $(k); if (el.type === "checkbox") el.checked = v; else el.value = v; }
-  $("preset").value = "custom"; toggles(); sketch();
+  $("preset").value = "custom"; toggles(); sketch(); pickWeather();
+  for (const [k, v] of Object.entries(b)) if (["latitude", "longitude", "country", "subdivision"].includes(k)) $(k).value = v ?? "";
 }
 
 /* ---------------- method page ---------------- */
@@ -424,7 +446,70 @@ $("preset").addEventListener("change", () => {
 });
 ["u_wall", "u_roof", "u_floor", "u_window", "g_window"].forEach((id) => $(id).addEventListener("input", () => { $("preset").value = "custom"; }));
 ["own_hours", "saturday", "air_system"].forEach((id) => $(id).addEventListener("change", toggles));
-["length_m", "width_m", "floors", "rotation_deg", "wwr_N", "wwr_E", "wwr_S", "wwr_W"].forEach((id) => $(id).addEventListener("input", sketch));
+["length_m", "width_m", "floors", "rotation_deg", "perimeter_depth_m", "wwr_N", "wwr_E", "wwr_S", "wwr_W"].forEach((id) => $(id).addEventListener("input", sketch));
+$("zoning").addEventListener("change", () => { toggles(); sketch(); });
+
+/* station search (Climate.OneBuilding) */
+let stTimer = null;
+function stationList(list, note) {
+  const box = $("station-list");
+  box.innerHTML = list.length ? list.map((x) => `<button type="button" data-key="${esc(x.key)}">${esc(x.label)}<span>${x.distance_km !== undefined ? fmt(x.distance_km) + " km · " : ""}${esc(x.period)}</span></button>`).join("")
+    : `<div class="none">${esc(note || "No station found.")}</div>`;
+  box.classList.remove("hidden");
+  box.querySelectorAll("button").forEach((b) => b.onclick = () => fetchStation(b.dataset.key, b.textContent));
+}
+async function searchStations(params) {
+  try { const r = await api(`api/stations?${new URLSearchParams(params)}`); stationList(r.stations); }
+  catch (e) { stationList([], e.message); }
+}
+async function fetchStation(key, label) {
+  $("station-list").classList.add("hidden");
+  $("weather-info").textContent = `Getting ${label} from Climate.OneBuilding…`;
+  try {
+    const w = await api(`api/stations/${encodeURIComponent(key)}`, {});
+    const existing = [...$("weather").options].find((o) => o.value === w.id);
+    const opt = existing || addWeather(w); $("weather").value = opt.value;
+    if (w.subdivision) $("subdivision").value = w.subdivision;
+    pickWeather();
+  } catch (e) { $("weather-info").textContent = e.message; }
+}
+$("station-q").addEventListener("input", () => {
+  clearTimeout(stTimer);
+  const q = $("station-q").value.trim();
+  if (q.length < 2) { $("station-list").classList.add("hidden"); return; }
+  stTimer = setTimeout(() => searchStations({ q, limit: 15 }), 200);
+});
+$("station-q").addEventListener("keydown", (e) => { if (e.key === "Enter") e.preventDefault(); });
+$("near").addEventListener("click", () => {
+  if ($("latitude").value === "" || $("longitude").value === "") return;
+  searchStations({ lat: $("latitude").value, lon: $("longitude").value, limit: 10 });
+});
+
+/* variants as a file */
+$("vars-save").addEventListener("click", () => {
+  if (!S.variants.length) return;
+  const data = { fennec_variants: 1, version: S.options.version, saved: new Date().toISOString(), variants: S.variants };
+  saveBlob(new Blob([JSON.stringify(data)], { type: "application/json" }), "fennec_variants.json");
+});
+$("vars-csv").addEventListener("click", () => {
+  if (!S.variants.length) return;
+  const rows = [["", ...S.variants.map((v) => v.name)], ...COMPARE_ROWS.map(([l, f, u]) => [`${l.trim()} [${u}]`, ...S.variants.map((v) => { const x = f(v.r); return x === null ? "" : x.toFixed(2); })])];
+  const csv = rows.map((r) => r.map((c) => /[",\n]/.test(c) ? `"${String(c).replace(/"/g, '""')}"` : c).join(",")).join("\n");
+  saveBlob(new Blob([csv], { type: "text/csv" }), "fennec_variants.csv");
+});
+$("vars-load").addEventListener("change", async () => {
+  const f = $("vars-load").files[0]; if (!f) return;
+  try {
+    const d = JSON.parse(await f.text());
+    if (d.fennec_variants !== 1 || !Array.isArray(d.variants) || !d.variants.every((v) => v.name && v.req && v.r && v.r.kpi)) throw new Error("not a FENNEC variants file");
+    S.variants = d.variants; $("nvar").textContent = `(${S.variants.length})`; renderCompare();
+  } catch (e) { alert(`Could not open the file: ${e.message}`); }
+  $("vars-load").value = "";
+});
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+}
 $("upload").addEventListener("change", async () => {
   const f = $("upload").files[0]; if (!f) return;
   const fd = new FormData(); fd.append("file", f);

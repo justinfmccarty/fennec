@@ -9,7 +9,7 @@ spare. The app stores nothing but uploaded weather files.
 
 ```bash
 sudo useradd --system --home /srv/fennec --shell /usr/sbin/nologin fennec
-sudo mkdir -p /srv/fennec/{weather,uploads} && sudo chown -R fennec: /srv/fennec
+sudo mkdir -p /srv/fennec/{weather,uploads,stations} && sudo chown -R fennec: /srv/fennec
 sudo -u fennec python3.12 -m venv /srv/fennec/venv
 sudo -u fennec /srv/fennec/venv/bin/pip install "fennec[app] @ git+https://github.com/justinfmccarty/fennec"
 # weather files offered in the app (any EPW files)
@@ -29,12 +29,13 @@ After=network.target
 User=fennec
 Environment=FENNEC_WEATHER_DIR=/srv/fennec/weather
 Environment=FENNEC_UPLOAD_DIR=/srv/fennec/uploads
+Environment=FENNEC_STATION_DIR=/srv/fennec/stations
 Environment=FENNEC_MAX_UPLOAD_MB=6
 ExecStart=/srv/fennec/venv/bin/fennec-app --host 127.0.0.1 --port 8000 --workers 4
 Restart=on-failure
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/srv/fennec/uploads
+ReadWritePaths=/srv/fennec/uploads /srv/fennec/stations
 PrivateTmp=true
 
 [Install]
@@ -62,7 +63,18 @@ location /fennec/ {
 }
 ```
 
-## 4. Housekeeping
+## 4. Weather stations
+
+The station search covers the Climate.OneBuilding TMYx list (17,311 stations,
+the list used by boundary-conditions; index built by `tools/import_onebuilding.py`).
+The server downloads a station's ZIP from `https://climate.onebuilding.org/` the
+first time someone picks it and keeps the EPW in `FENNEC_STATION_DIR`. The
+server therefore needs outbound HTTPS to `climate.onebuilding.org` (ask ETH ID if
+the host's firewall blocks it). Only URLs from the index are ever requested.
+To pre-load stations (e.g. for teaching without network), place
+`<key>.epw` files in that folder, with `<key>` as in the index.
+
+## 5. Housekeeping
 
 - Uploaded EPW files are named by their SHA-1 and reused; remove old ones with a
   cron job, e.g. `find /srv/fennec/uploads -name '*.epw' -mtime +30 -delete`.

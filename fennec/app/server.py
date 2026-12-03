@@ -6,6 +6,7 @@
 Environment:
     FENNEC_WEATHER_DIR   folder of EPW files offered in the app (default: the repository's examples/weather)
     FENNEC_UPLOAD_DIR    where uploaded EPW files are kept (default: a temporary folder)
+    FENNEC_STATION_DIR   where downloaded Climate.OneBuilding files are kept (default: a temporary folder)
     FENNEC_MAX_UPLOAD_MB upload limit (default 6)
 """
 
@@ -31,6 +32,7 @@ from .. import __version__, profiles
 from ..design_conditions import from_epw
 from ..run import METHOD, NOT_MODELLED, run
 from ..weather import read_epw_raw
+from . import stations
 from .box import ASSUMPTIONS, ENVELOPE_PRESETS, MASS_CLASSES, BoxInput, build
 
 STATIC = Path(__file__).parent / "static"
@@ -43,7 +45,8 @@ LIMITS = [
     "Heating in cold climates is overstated against EnergyPlus (DOE medium office, Denver: +79 % with outdoor air, "
     "VAV delivered heating +148 %); cooling there is 10-20 % low. Humid-climate cooling agrees within a few percent. "
     "Treat cold-climate heating as an upper estimate.",
-    "One thermal mass node per zone; the box is one zone (no perimeter/core split).",
+    "One thermal mass node per zone; zones exchange no heat (perimeter/core zoning splits loads by orientation, "
+    "it does not model heat flow between zones).",
 ]
 
 # EPW country fields are free text; the common ISO 3166 alpha-3 codes and names map to alpha-2.
@@ -81,11 +84,22 @@ def _resolve(wid: str) -> Path:
         p = _bundled().get(wid)
     elif wid.startswith("up:") and wid[3:].isalnum() and len(wid) == 3 + 40:
         p = UPLOAD_DIR / f"{wid[3:]}.epw"
+    elif wid.startswith("st:"):
+        p = _station(wid[3:])
     else:
         p = None
     if p is None or not p.is_file():
         raise HTTPException(404, f"unknown weather file {wid!r}; upload it again")
     return p
+
+
+def _station(key: str) -> Path:
+    try:
+        return stations.epw_path(key)
+    except KeyError:
+        raise HTTPException(404, f"unknown station {key!r}") from None
+    except Exception as e:      # network or archive problems
+        raise HTTPException(502, f"could not get the weather file from Climate.OneBuilding: {e}") from None
 
 
 class RunRequest(BaseModel):
@@ -129,12 +143,33 @@ def results_payload(b: BoxInput) -> dict:
     dc = from_epw(project.weather.epw_path)
     sizing = None
     if res.sizing is not None:
-        z = next(iter(res.sizing.zones.values()))
-        sizing = dict(heating_kW=round(z.heating_W / 1000, 1), cooling_kW=round((z.cooling_W or 0) / 1000, 1),
-                      heating_design_load_kW=round(z.heating_design_load_W / 1000, 1),
-                      heating_design_temperature_C=round(z.heating_design_temperature_C, 1),
-                      heating_limited_by=z.heating_limited_by,
-                      unmet_hours_heating=int(z.unmet_hours_heating), unmet_hours_cooling=int(z.unmet_hours_cooling))
+        zs = list(res.sizing.zones.values())
+        sizing = dict(heating_kW=round(sum(z.heating_W for z in zs) / 1000, 1),
+                      cooling_kW=round(sum((z.cooling_W or 0) for z in zs) / 1000, 1),
+                      heating_design_load_kW=round(sum(z.heating_design_load_W for z in zs) / 1000, 1),
+                      heating_design_temperature_C=round(zs[0].heating_design_temperature_C, 1),
+                      heating_limited_by=sorted({z.heating_limited_by for z in zs}),
+                      unmet_hours_heating=int(max(z.unmet_hours_heating for z in zs)),
+                      unmet_hours_cooling=int(max(z.unmet_hours_cooling for z in zs)))
+    zone_rows = []
+    for zone in project.zones:
+        t, info = res.zones[zone.name], s["zones"][zone.name]
+        za = zone.net_floor_area_m2
+        zone_rows.append(dict(name=zone.name, area_m2=round(za, 1),
+                              heating_kWh_m2=round(float(t["Q_H_sys_kWh"].sum()) / za, 1),
+                              cooling_kWh_m2=round(float(t["Q_C_sys_kWh"].sum()) / za, 1),
+                              heating_W_m2=round(info["capacity_W"]["heating"] / za, 1),
+                              cooling_W_m2=round(info["capacity_W"]["cooling"] / za, 1),
+                              unmet_hours_heating=info["unmet_hours_heating"],
+                              unmet_hours_cooling=info["unmet_hours_cooling"],
+                              overheating_hours=info["overheating_hours_operative"]))
+    plant = {k: round(sum(i["plant_load_W"][k] for i in s["zones"].values()) / 1000, 1)
+             for k in ("heating", "cooling", "dhw")}
+    eff = {}
+    for kind, q, e, f in (("heating", "Q_H_sys_kWh", "E_heat_kWh", "F_heat_kWh"), ("cooling", "Q_C_sys_kWh", "E_cool_kWh", "F_cool_kWh")):
+        final = float(h[e].sum() + h[f].sum()) if f in h else float(h[e].sum())
+        eff[kind] = float(h[q].sum()) / final if final > 0 else None
+    over = sum(i["overheating_hours_operative"] for i in s["zones"].values())
     return {
         "version": __version__,
         "method": METHOD,
@@ -150,11 +185,12 @@ def results_payload(b: BoxInput) -> dict:
             "peak_heating_W_m2": round(1000 * float(h["Q_H_sys_kWh"].max()) / a, 1),
             "peak_cooling_W_m2": round(1000 * float(h["Q_C_sys_kWh"].max()) / a, 1),
             "peak_electricity_W_m2": round(1000 * s["peak_electricity_kW"] / a, 1),
-            "unmet_hours_heating": s["unmet_hours_heating"],
-            "unmet_hours_cooling": s["unmet_hours_cooling"],
-            "overheating_hours_operative": zinfo["overheating_hours_operative"],
-            "seasonal_heating_efficiency": zinfo["seasonal_heating_efficiency"],
-            "seasonal_cooling_efficiency": zinfo["seasonal_cooling_efficiency"],
+            # the sizing limit applies per zone: report the worst zone
+            "unmet_hours_heating": max(z["unmet_hours_heating"] for z in zone_rows),
+            "unmet_hours_cooling": max(z["unmet_hours_cooling"] for z in zone_rows),
+            "overheating_hours_operative": over if len(project.zones) == 1 else max(z["overheating_hours"] for z in zone_rows),
+            "seasonal_heating_efficiency": eff["heating"],
+            "seasonal_cooling_efficiency": eff["cooling"],
         },
         "electricity_kWh": {k: round(v, 0) for k, v in s["electricity_kWh"].items() if k != "total"},
         "final_energy_kWh": {k: round(v, 0) for k, v in s["final_energy_kWh"].items()},
@@ -163,14 +199,15 @@ def results_payload(b: BoxInput) -> dict:
         "duration_kW": {"heating": _duration(h["Q_H_sys_kWh"].to_numpy()),
                         "cooling": _duration(h["Q_C_sys_kWh"].to_numpy())},
         "sizing": sizing,
-        "plant_load_kW": {k: round(v / 1000, 1) for k, v in zinfo["plant_load_W"].items()},
+        "plant_load_kW": plant,
+        "zones": zone_rows,
         "design_conditions": {"heating_99_6_C": round(dc.heating_99_6.dry_bulb_C, 1),
                               "cooling_0_4_C": round(dc.cooling_0_4.dry_bulb_C, 1)},
         "systems": {k: zinfo[k] for k in ("heating_system", "cooling_system", "air_system", "emitters")},
         "not_modelled": NOT_MODELLED,
         "limits": LIMITS,
         "assumptions": ASSUMPTIONS,
-        "notes": zinfo["notes"],
+        "notes": sorted({n for i in s["zones"].values() for n in i["notes"]}),
     }
 
 
@@ -212,6 +249,26 @@ def options() -> dict:
         "not_modelled": NOT_MODELLED,
         "limits": LIMITS,
     }
+
+
+@app.get("/api/stations")
+def station_search(q: str = "", lat: float | None = None, lon: float | None = None, limit: int = 15) -> dict:
+    """Search the Climate.OneBuilding stations by name, or list the nearest to lat/lon."""
+    limit = max(1, min(limit, 50))
+    if lat is not None and lon is not None:
+        return {"stations": stations.nearest(lat, lon, limit), "source": stations.SOURCE}
+    return {"stations": stations.search(q, limit), "source": stations.SOURCE}
+
+
+@app.post("/api/stations/{key}")
+def station_fetch(key: str) -> dict:
+    """Fetch a station's EPW (cached) and return it as a weather option."""
+    path = _station(key)
+    r = stations.index()[key]
+    meta = _epw_meta(path, f"st:{key}", f"{stations.SOURCE}, TMYx {r['period']}")
+    meta.update(city=r["label"], country=r["iso2"] or meta["country"],
+                subdivision=r["state"] if r["iso2"] == "CH" and len(r["state"]) == 2 else None)
+    return meta
 
 
 @app.get("/api/profile/{library}/{use_type}")

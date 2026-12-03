@@ -81,3 +81,60 @@ def test_upload(client):
     with open(EPW, "rb") as f:
         r = client.post("/api/weather", files={"file": ("chicago.epw", f)})
     assert r.status_code == 200 and r.json()["id"].startswith("up:") and r.json()["country"] == "US"
+
+
+def test_perimeter_core_geometry():
+    b = bx.BoxInput(**BASE, epw_path=EPW, length_m=40, width_m=20, floors=2, zoning="perimeter_core",
+                    perimeter_depth_m=5, infiltration_ach=0.2)
+    p = bx.build(b)
+    z = {x.name: x for x in p.zones}
+    assert set(z) == {"perimeter_N", "perimeter_E", "perimeter_S", "perimeter_W", "core"}
+    assert sum(x.net_floor_area_m2 for x in p.zones) == pytest.approx(40 * 20 * 2)
+    assert z["core"].net_floor_area_m2 == pytest.approx(30 * 10 * 2)
+    assert z["perimeter_N"].net_floor_area_m2 == pytest.approx(5 * 35 * 2)
+    assert not any(s.boundary == "outdoors" and s.tilt_deg == 90 for s in z["core"].surfaces)
+    assert z["core"].infiltration_ach == 0
+    # infiltration on the whole volume is kept
+    v = sum(x.infiltration_ach * x.volume_m3 for x in p.zones)
+    assert v == pytest.approx(0.2 * 40 * 20 * 2 * b.floor_height_m, rel=1e-3)
+    with pytest.raises(ValueError):
+        bx.BoxInput(**BASE, epw_path=EPW, length_m=10, width_m=10, zoning="perimeter_core", perimeter_depth_m=5)
+
+
+def test_perimeter_core_run(client):
+    r = client.post("/api/run", json=dict(weather_id=WID, box=dict(BASE, zoning="perimeter_core", length_m=40, width_m=20)))
+    assert r.status_code == 200
+    j = r.json()
+    assert len(j["zones"]) == 5
+    north, south = (next(z for z in j["zones"] if z["name"] == n) for n in ("perimeter_N", "perimeter_S"))
+    assert north["heating_kWh_m2"] > south["heating_kWh_m2"] and south["cooling_kWh_m2"] > north["cooling_kWh_m2"]
+
+
+def test_station_search_and_nearest(client):
+    hits = client.get("/api/stations", params={"q": "zurich"}).json()["stations"]
+    assert hits and all(h["iso2"] == "CH" for h in hits[:3])
+    near = client.get("/api/stations", params={"lat": 47.37, "lon": 8.54, "limit": 3}).json()["stations"]
+    assert len(near) == 3 and near[0]["distance_km"] < 10
+    assert client.post("/api/stations/NOT_A_STATION").status_code == 404
+
+
+def test_station_fetch_from_archive(tmp_path, monkeypatch):
+    import io
+    import zipfile
+
+    from fennec.app import stations
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.write(EPW, "CHE_ZH_Zurich.AP.066700_TMYx.2009-2023.epw")
+        z.writestr("readme.txt", "x")
+    monkeypatch.setattr(stations, "STATION_DIR", tmp_path)
+    calls = []
+    key = "CHE_ZH_Zurich.AP.066700_TMYx.2009-2023"
+    p = stations.epw_path(key, download=lambda url: calls.append(url) or buf.getvalue())
+    assert p.read_bytes().startswith(b"LOCATION") and calls[0].startswith("https://climate.onebuilding.org/")
+    stations.epw_path(key, download=lambda url: pytest.fail("should use the cached file"))
+    bad = io.BytesIO()
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr("x.txt", "no epw")
+    with pytest.raises(ValueError):
+        stations.epw_path("CHE_ZH_Zurich.Fluntern.066600_TMYx.2009-2023", download=lambda url: bad.getvalue())

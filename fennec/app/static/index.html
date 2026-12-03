@@ -27,7 +27,11 @@
     <section class="section">
       <header><span class="no">01</span><h2>Site and weather</h2></header>
       <div class="fields">
-        <div class="f w4"><label for="weather">Weather file <span class="unit">EPW</span></label>
+        <div class="f w4"><label for="station-q">Find a weather station <span class="unit">Climate.OneBuilding TMYx, 17 000 stations</span></label>
+          <div style="display:flex;gap:8px"><input id="station-q" placeholder="city, station or WMO number, e.g. Zurich" autocomplete="off">
+          <button type="button" class="secondary" id="near" title="Stations nearest to the latitude/longitude below" style="padding:6px 10px">Nearest</button></div>
+          <div id="station-list" class="stations hidden"></div></div>
+        <div class="f w4"><label for="weather">Weather file in use <span class="unit">EPW</span></label>
           <select id="weather"></select></div>
         <div class="f w4"><label for="upload">Or upload an EPW</label>
           <input type="file" id="upload" accept=".epw"></div>
@@ -40,7 +44,7 @@
     </section>
 
     <section class="section">
-      <header><span class="no">02</span><h2>Building</h2><span class="aside">one zone</span></header>
+      <header><span class="no">02</span><h2>Building</h2></header>
       <div class="fields">
         <div class="f w4"><label for="name">Name</label><input id="name" value="Variant A"></div>
         <div class="f w1"><label for="length_m">Length <span class="unit">m</span></label><input type="number" id="length_m" min="2" step="0.5"></div>
@@ -48,6 +52,10 @@
         <div class="f w1"><label for="floors">Floors</label><input type="number" id="floors" min="1" max="60" step="1"></div>
         <div class="f w1"><label for="floor_height_m">Storey <span class="unit">m</span></label><input type="number" id="floor_height_m" min="2.2" step="0.1"></div>
         <div class="f w1"><label for="rotation_deg">Rotation <span class="unit">°</span></label><input type="number" id="rotation_deg" min="-180" max="180" step="5"></div>
+        <div class="f"><label for="zoning">Zones</label>
+          <select id="zoning"><option value="single">One zone</option><option value="perimeter_core">Perimeter + core</option></select></div>
+        <div class="f w1 depth"><label for="perimeter_depth_m">Depth <span class="unit">m</span></label><input type="number" id="perimeter_depth_m" min="2" max="10" step="0.5"></div>
+        <div class="f w1"></div>
         <div class="f w3"><label for="ground">Lowest floor</label>
           <select id="ground"><option value="on_grade">On grade (ISO 13370)</option><option value="raised">Raised, over outdoor air</option></select></div>
         <div class="f w1"><label for="wwr_N">WWR N <span class="unit">%</span></label><input type="number" id="wwr_N" min="0" max="90" step="5"></div>
@@ -139,6 +147,12 @@
   <div class="full" style="padding:24px 0 64px">
     <section class="section">
       <header><span class="no">—</span><h2>Variants</h2><span class="aside">first variant = baseline; differences in %</span></header>
+      <div class="actions" style="margin-bottom:16px">
+        <button class="secondary" id="vars-save">Download variants (JSON)</button>
+        <button class="secondary" id="vars-csv">Download table (CSV)</button>
+        <label class="btn" for="vars-load" style="font-size:.95rem;text-transform:none;letter-spacing:0">Open variants…</label>
+        <input type="file" id="vars-load" accept=".json,application/json" class="hidden">
+      </div>
       <div id="compare"></div>
     </section>
   </div>

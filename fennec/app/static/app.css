@@ -135,3 +135,14 @@ footer .grid > div { grid-column: span 6; }
   .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .two { grid-template-columns: 1fr; }
 }
+
+/* station search results */
+.stations { border: 1px solid var(--ink); border-top: 0; max-height: 260px; overflow-y: auto; }
+.stations button {
+  display: flex; justify-content: space-between; gap: 12px; width: 100%; text-align: left; background: var(--paper);
+  border: 0; border-bottom: 1px solid var(--grey-2); padding: 6px 8px; font: 0.88rem var(--font); cursor: pointer;
+}
+.stations button:hover, .stations button:focus { background: var(--ink); color: var(--paper); outline: none; }
+.stations button span { color: var(--grey-3); white-space: nowrap; }
+.stations button:hover span { color: var(--grey-2); }
+.stations .none { padding: 6px 8px; font-size: 0.85rem; color: var(--grey-3); }

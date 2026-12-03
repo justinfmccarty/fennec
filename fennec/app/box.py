@@ -34,7 +34,10 @@ MASS_CLASSES: dict[str, tuple[float, float]] = {
 }
 
 ASSUMPTIONS = [
-    "One thermal zone for the whole building; floors between storeys add thermal mass only.",
+    "One zone for the whole building, or four facade zones (depth as set) and a core, each spanning all "
+    "floors; zones exchange no heat; floors between storeys add thermal mass only.",
+    "Perimeter/core: whole-building infiltration enters through the facade zones; the core's ground floor "
+    "has almost no exposed perimeter.",
     "Volume = floor area x floor-to-floor height.",
     "Ground floor on grade (ISO 13370, exposed perimeter = building perimeter) unless 'raised' is chosen.",
     "Windows: frame fraction 25 %, no external obstruction unless a shading factor is given.",
@@ -86,6 +89,8 @@ class BoxInput(BaseModel):
     shading_factor: float = Field(1.0, gt=0, le=1, description="fixed shading F_sh,ob for all windows")
     blinds: bool = Field(False, description="movable blinds closed above 200 W/m2, g with blinds 0.15")
     ground: Literal["on_grade", "raised"] = "on_grade"
+    zoning: Literal["single", "perimeter_core"] = "single"
+    perimeter_depth_m: float = Field(4.5, ge=2, le=10, description="depth of the facade zones")
     # envelope
     u_wall: float = Field(0.17, gt=0)
     u_roof: float = Field(0.17, gt=0)
@@ -116,6 +121,9 @@ class BoxInput(BaseModel):
         for k, v in self.wwr.items():
             if not 0 <= v <= 0.9:
                 raise ValueError(f"window-to-wall ratio {k} must be between 0 and 0.9")
+        if self.zoning == "perimeter_core" and min(self.length_m, self.width_m) < 2 * self.perimeter_depth_m + 2:
+            raise ValueError(f"perimeter/core zoning needs length and width of at least "
+                             f"2 x perimeter depth + 2 m = {2 * self.perimeter_depth_m + 2:g} m")
         if self.heating_C is not None and self.cooling_C is not None and self.cooling_C <= self.heating_C:
             raise ValueError("cooling setpoint must be above the heating setpoint")
         return self
@@ -123,6 +131,53 @@ class BoxInput(BaseModel):
 
 def _day(start: int, end: int) -> list[bool]:
     return [start <= h < end for h in range(24)]
+
+
+def _zones(b: BoxInput, height: float, fp: float) -> list[dict]:
+    """Surfaces per zone. Single: the whole box. Perimeter/core: four facade zones of
+    depth d (trapezoids meeting at the corners) and a core, each spanning all floors."""
+    base_az = {"N": 0.0, "E": 90.0, "S": 180.0, "W": 270.0}
+    span = {"N": b.length_m, "S": b.length_m, "E": b.width_m, "W": b.width_m}
+    win = dict(construction="window", fixed_shading_factor=b.shading_factor)
+    if b.blinds:
+        win["movable_shading"] = dict(g_value_with_shading=min(0.15, b.g_window), threshold_W_m2=200.0)
+
+    def wall(f: str) -> dict:
+        gross = span[f] * height
+        s = dict(name=f"wall_{f}", construction="wall", area_m2=round(gross, 3),
+                 azimuth_deg=(base_az[f] + b.rotation_deg) % 360, tilt_deg=90.0)
+        if b.wwr[f] > 0:
+            s["windows"] = [dict(win, area_m2=round(b.wwr[f] * gross, 3))]
+        return s
+
+    def horizontal(a: float) -> list[dict]:
+        out = [dict(name="roof", construction="roof", area_m2=round(a, 3), tilt_deg=0.0)]
+        if b.ground == "on_grade":
+            out.append(dict(name="ground_floor", construction="floor", area_m2=round(a, 3), tilt_deg=180.0,
+                            boundary="ground"))
+        else:
+            out.append(dict(name="exposed_floor", construction="floor", area_m2=round(a, 3), tilt_deg=180.0))
+        if b.floors > 1:
+            inner = round(a * (b.floors - 1), 3)
+            out += [dict(name="slabs_top", construction="slab", area_m2=inner, tilt_deg=180.0, boundary="adiabatic"),
+                    dict(name="slabs_underside", construction="slab", area_m2=inner, tilt_deg=0.0, boundary="adiabatic")]
+        return out
+
+    if b.zoning == "single":
+        return [dict(name="building", area=fp * b.floors, facade=True, perimeter=2 * (b.length_m + b.width_m),
+                     surfaces=[wall(f) for f in ("N", "E", "S", "W")] + horizontal(fp))]
+    d = b.perimeter_depth_m
+    out = []
+    for f in ("N", "E", "S", "W"):
+        a = d * (span[f] - d)                      # trapezoid: facade length x depth minus half of each corner
+        out.append(dict(name=f"perimeter_{f}", area=a * b.floors, facade=True, perimeter=span[f],
+                        surfaces=[wall(f)] + horizontal(a)))
+    core = (b.length_m - 2 * d) * (b.width_m - 2 * d)
+    # the core touches no facade: its ground floor loses heat only through the soil under the
+    # perimeter zones, so its exposed perimeter is near zero (ISO 13370 then gives U close to 0)
+    out.append(dict(name="core", area=core * b.floors, facade=False, perimeter=0.01,
+                    surfaces=horizontal(core)))
+    return out
 
 
 def build(b: BoxInput) -> Project:
@@ -147,29 +202,8 @@ def build(b: BoxInput) -> Project:
     fp = b.length_m * b.width_m
     area = fp * b.floors
     height = b.floors * b.floor_height_m
-    base_az = {"N": 0.0, "E": 90.0, "S": 180.0, "W": 270.0}
-    span = {"N": b.length_m, "S": b.length_m, "E": b.width_m, "W": b.width_m}
-    win = dict(construction="window", fixed_shading_factor=b.shading_factor)
-    if b.blinds:
-        win["movable_shading"] = dict(g_value_with_shading=min(0.15, b.g_window), threshold_W_m2=200.0)
-    surfaces = []
-    for f in ("N", "E", "S", "W"):
-        gross = span[f] * height
-        s = dict(name=f"wall_{f}", construction="wall", area_m2=round(gross, 3),
-                 azimuth_deg=(base_az[f] + b.rotation_deg) % 360, tilt_deg=90.0)
-        if b.wwr[f] > 0:
-            s["windows"] = [dict(win, area_m2=round(b.wwr[f] * gross, 3))]
-        surfaces.append(s)
-    surfaces.append(dict(name="roof", construction="roof", area_m2=fp, tilt_deg=0.0))
-    if b.ground == "on_grade":
-        surfaces.append(dict(name="ground_floor", construction="floor", area_m2=fp, tilt_deg=180.0, boundary="ground"))
-    else:
-        surfaces.append(dict(name="exposed_floor", construction="floor", area_m2=fp, tilt_deg=180.0))
-    if b.floors > 1:
-        inner = fp * (b.floors - 1)
-        surfaces += [dict(name="slabs_top", construction="slab", area_m2=inner, tilt_deg=180.0, boundary="adiabatic"),
-                     dict(name="slabs_underside", construction="slab", area_m2=inner, tilt_deg=0.0, boundary="adiabatic")]
-
+    zones_geo = _zones(b, height, fp)
+    facade_area = sum(z["area"] for z in zones_geo if z["facade"])
     heating = {"heat_pump_air": dict(type="heat_pump", source="air"),
                "heat_pump_ground": dict(type="heat_pump", source="ground"),
                "gas_boiler": dict(type="boiler", fuel="natural_gas"),
@@ -204,8 +238,10 @@ def build(b: BoxInput) -> Project:
             dict(name="slab", u_W_m2K=1.0, areal_heat_capacity_J_m2K=k_slab)],
         window_constructions=[dict(name="window", u_W_m2K=b.u_window, g_value=b.g_window, frame_fraction=0.25)],
         use_profiles=[use],
-        zones=[dict(name="building", net_floor_area_m2=area, volume_m3=area * b.floor_height_m,
-                    use_profile=use.name, setpoints=sp, infiltration_ach=b.infiltration_ach,
-                    ground_exposed_perimeter_m=2 * (b.length_m + b.width_m) if b.ground == "on_grade" else None,
-                    surfaces=surfaces, systems=systems)],
+        zones=[dict(name=z["name"], net_floor_area_m2=z["area"], volume_m3=z["area"] * b.floor_height_m,
+                    use_profile=use.name, setpoints=sp,
+                    # whole-building infiltration (on the total volume) enters through the facade zones
+                    infiltration_ach=round(b.infiltration_ach * area / facade_area, 4) if z["facade"] else 0.0,
+                    ground_exposed_perimeter_m=z["perimeter"] if b.ground == "on_grade" else None,
+                    surfaces=z["surfaces"], systems=systems) for z in zones_geo],
     ))

@@ -67,7 +67,7 @@ results = fn.run_batch(variants)
 
 ## Web app
 
-A browser front end for a box building (length x width x floors, window ratio per facade, U-values, use profile, systems, operating hours): monthly needs, electricity by end use, load duration, heat balance, sized capacities, and side-by-side variants. Results download as hourly CSV or as the full FENNEC JSON model.
+A browser front end for a box building (length x width x floors, one zone or perimeter + core, window ratio per facade, U-values, use profile, systems, operating hours): monthly needs, electricity by end use, load duration, heat balance, sized capacities, per-zone results, and side-by-side variants (downloadable as JSON and CSV, and reopened from the JSON). Weather: search the 17,311 Climate.OneBuilding TMYx stations (the boundary-conditions list) by name or nearest to a location, or upload an EPW. Results download as hourly CSV or as the full FENNEC JSON model.
 
 ```bash
 pip install "fennec[app]"
