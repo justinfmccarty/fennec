@@ -387,8 +387,11 @@ class AllAir(_Base):
     (fixed, or reset by outdoor temperature). Terminals reheat when the
     supply air over-cools a room. VAV: the flow drops to
     ``minimum_flow_fraction`` when the room needs less cooling; fan power
-    follows flow fraction ** ``fan_part_load_exponent``. Outside the
-    ventilation schedule the unit only cycles to hold the setback (no outdoor
+    follows the cubic ``fan_part_load_curve`` of the flow fraction (default:
+    the variable-speed fan with static-pressure reset of the ASHRAE 90.1-2019
+    prototype buildings), never below the value at 25 % flow. The fans run
+    while the HVAC is in occupied mode (heating or cooling schedule on);
+    outside those hours the unit only cycles to hold the setback (no outdoor
     air, supply at whatever temperature the room needs, no reheat).
     ``ventilation``'s specific fan powers are not used (``fan_W_per_m3_s``).
     """
@@ -403,10 +406,13 @@ class AllAir(_Base):
     minimum_flow_fraction: float = Field(1.0, gt=0, le=1, description="1 = constant volume")
     economizer: bool = Field(True, description="differential dry-bulb: more outdoor air when cooler than return air")
     fan_operation: Literal["scheduled", "continuous"] = Field(
-        "scheduled", description="scheduled: with the ventilation schedule or when the room needs heat/cold"
+        "scheduled", description="scheduled: while the HVAC is in occupied mode, or when the room needs heat/cold"
     )
     fan_W_per_m3_s: float = Field(2000.0, ge=0, description="supply + return fans at design flow")
-    fan_part_load_exponent: float = Field(2.5, ge=1)
+    fan_part_load_curve: tuple[float, float, float, float] = Field(
+        (0.0408, 0.088, -0.0729, 0.9437),
+        description="power fraction = c0 + c1 x + c2 x^2 + c3 x^3 of flow fraction x (x >= 0.25)",
+    )
     coil_medium_C: float = Field(7.0, description="chilled water / evaporating temperature for the chiller EER")
 
 

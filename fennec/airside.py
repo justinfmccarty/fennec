@@ -91,14 +91,23 @@ def supply_temperature_C(ah: AllAir, theta_e: np.ndarray) -> np.ndarray:
     return np.interp(theta_e, [lo, hi], [t_lo, t_hi])
 
 
-def supply_flow(ah: AllAir, area_m2: float, h1, v_oa: np.ndarray):
+FAN_MIN_POWER_FLOW = 0.25   # flow fraction below which fan power stays at its 25 % value
+
+
+def fan_power_fraction(ah: AllAir, frac: np.ndarray) -> np.ndarray:
+    c0, c1, c2, c3 = ah.fan_part_load_curve
+    x = np.maximum(frac, FAN_MIN_POWER_FLOW)
+    return np.clip(c0 + c1 * x + c2 * x**2 + c3 * x**3, 0.0, None)
+
+
+def supply_flow(ah: AllAir, area_m2: float, h1, hvac_on: np.ndarray):
     """Fans on, night cycling, flow fraction and supply flow [m3/h] from the first pass
-    (rooms without supply air). Night cycling: fans run outside the ventilation
-    schedule only to meet a heating or cooling need; that supply air is not
+    (rooms without supply air). Night cycling: fans run outside the HVAC's occupied
+    hours only to meet a heating or cooling need; that supply air is not
     added to the rooms (the first pass already holds them at the setback)."""
     v_d = ah.supply_airflow_m3_h_m2 * area_m2
     q_h, q_c = h1["Q_H_W"].to_numpy(), h1["Q_C_W"].to_numpy()
-    scheduled = np.ones(len(h1), dtype=bool) if ah.fan_operation == "continuous" else v_oa > 0
+    scheduled = np.ones(len(h1), dtype=bool) if ah.fan_operation == "continuous" else np.asarray(hvac_on, bool)
     cycling = ~scheduled & ((q_h > 0) | (q_c > 0))
     on = scheduled | cycling
     t_sup = supply_temperature_C(ah, h1["theta_e"].to_numpy())
@@ -135,7 +144,7 @@ def all_air(project: Project, zone: Zone, ah: AllAir, mv: MechanicalVentilation,
     t_sup = h["supply_temperature_C"].to_numpy()
     v_d = ah.supply_airflow_m3_h_m2 * zone.net_floor_area_m2
 
-    fan = np.where(on, ah.fan_W_per_m3_s * v_d / 3600.0 * frac ** ah.fan_part_load_exponent, 0.0)
+    fan = np.where(on, ah.fan_W_per_m3_s * v_d / 3600.0 * fan_power_fraction(ah, frac), 0.0)
     v_safe = np.where(on, v, 1.0)
     dt_fan = fan / (RHO_CP_WH_M3K * v_safe)
 

@@ -17,7 +17,7 @@ FENNEC is given the prototype's inputs as far as its input format allows
 * Medium office, 4,982 m2, one zone: walls N/S 593 m2, E/W 396 m2 gross,
   33 % glazing (U 2.045, SHGC 0.381, no frame), wall U 0.312, roof U 0.182
   on 1,661 m2, slab on grade 1,661 m2 (ISO 13370 in FENNEC, F-factor in
-  EnergyPlus), infiltration 0.22 ach (annual mean of the PNNL schedule).
+  EnergyPlus), infiltration 0.097 ach (the PNNL schedule while the HVAC runs).
 * DOE-90.1-2019 MediumOffice use profile (FENNEC library, same source).
 * Packaged VAV: supply 10.1 m3/h.m2 (sum of autosized fans, Tampa), 25 %
   minimum flow, supply 12.8 C reset to 15.6 C below 10 C outdoors (as the
@@ -32,7 +32,7 @@ FENNEC is given the prototype's inputs as far as its input format allows
 * Hot water: library volume, 60 C, gas heater 0.81 (office) / electric 1.0
   (apartment); cold water = mean outdoor temperature (FENNEC).
 
-    python tools/doe_benchmark.py <EnergyPlus weather folder> <folder with *_abups.json>
+    python tools/doe_benchmark.py <EnergyPlus weather folder> <folder with *_abups.json> [gate]
 """
 
 from __future__ import annotations
@@ -49,8 +49,8 @@ from fennec import model as fm, profiles
 
 GJ_KWH = 277.778
 # PNNL infiltration: 0.000569 m3/s per m2 of envelope at 100 % with the HVAC off, 25 % while it runs
-# (0.386 ach at 100 %); FENNEC takes one constant, the annual mean with the library HVAC hours
-INFILTRATION_ACH = 0.22
+# (0.386 ach at 100 %); FENNEC takes one constant: the operating value (HVAC on), 25 % = 0.097 ach
+INFILTRATION_ACH = 0.097
 
 CASES = {
     "office_denver": ("USA_CO_Denver-Aurora-Buckley.AFB.724695_TMY3.epw", "office_denver_abups.json", 39.72, -104.75, "CO"),
@@ -199,7 +199,68 @@ def main(weather: Path, results: Path) -> dict[str, pd.DataFrame]:
     return out
 
 
+# EnergyPlus 26.1 ideal-loads runs of the prototype (HVAC replaced by ZoneHVAC:IdealLoadsAirSystem,
+# no humidity control, infiltration constant at 25 % of design = 1,318 m3/h in the conditioned
+# zones, outdoor air 1.5545 m3/h.m2 on MinOA_MotorizedDamper_Sched), annual sensible MWh, one run period:
+# room = Zone Ideal Loads Zone Sensible Heating/Cooling Energy; room + OA = ... Supply Air Sensible ...
+IDEAL_REF = {
+    "office_denver": {"room": (19.8, 299.5), "room + outdoor air": (46.1, 228.3)},
+    "office_tampa": {"room": (0.3, 455.7), "room + outdoor air": (0.2, 456.7)},
+}
+ROOM_TOL, SYSTEM_TOL = 0.15, 0.30
+ABS_FLOOR_KWH_M2 = 2.0        # differences below this (per m2 floor) pass whatever the percentage
+
+
+def ideal(case: str, outdoor_air: bool, weather: Path, light: float, equip: float) -> tuple[float, float]:
+    """FENNEC sensible heating / cooling need [MWh] of the 1-zone office set up like the ideal-loads run."""
+    epw, _, lat, lon, st = CASES[case]
+    p = office(str(weather / epw), lat, lon, st, equipment_scale=equip, lighting_scale=light)
+    z = p.zones[0]
+    z.systems.air = fm.DedicatedOutdoorAir()
+    z.infiltration_ach = round(1318 / 13651, 4)
+    z.setpoints.max_relative_humidity_pct = None
+    z.systems.capacity.heating_W = z.systems.capacity.cooling_W = 2e6
+    if not outdoor_air:
+        z.systems.ventilation.airflow_m3_h_m2 = 0.0
+    hb = fennec.run(p).heat_balance(freq="year").iloc[0] / 1000
+    return float(hb.Q_H_kWh), float(hb.Q_C_kWh)
+
+
+def _ok(fennec_v: float, ref: float, tol: float, area: float, unit_to_kwh: float) -> bool:
+    return abs(fennec_v - ref) <= max(tol * abs(ref), ABS_FLOOR_KWH_M2 * area / unit_to_kwh)
+
+
+def gate(weather: Path, results: Path) -> pd.DataFrame:
+    """Merge gate: room level (ideal loads) within 15 %, each system end use within 30 %
+    (5-zone office, aligned gains); differences under 2 kWh/m2 pass."""
+    sysres = main(weather, results)
+    rows, area = [], 4982.19
+    for case, refs in IDEAL_REF.items():
+        c = sysres[f"{case}, 5 zones, library gains"]
+        light = c.loc["interior lighting", "EnergyPlus_kWh"] / c.loc["interior lighting", "FENNEC_kWh"]
+        equip = c.loc["interior equipment", "EnergyPlus_kWh"] / c.loc["interior equipment", "FENNEC_kWh"]
+        for scope, (h_ref, c_ref) in refs.items():
+            h, cl = ideal(case, scope != "room", weather, light, equip)
+            for name, v, r in (("heating need", h, h_ref), ("cooling need", cl, c_ref)):
+                rows.append(dict(case=case, level=f"ideal, {scope}", item=name, EnergyPlus=r, FENNEC=round(v, 1),
+                                 diff_pct=round(100 * (v / r - 1), 1) if r else float("nan"),
+                                 passed=_ok(v, r, ROOM_TOL, area, 1000.0)))
+        s = sysres[f"{case}, 5 zones, aligned gains"]
+        for item, r in s.iterrows():
+            if item in ("interior lighting", "interior equipment"):
+                continue
+            rows.append(dict(case=case, level="system, 5 zones", item=item, EnergyPlus=round(r.EnergyPlus_kWh / 1000, 1),
+                             FENNEC=round(r.FENNEC_kWh / 1000, 1), diff_pct=r.diff_pct,
+                             passed=_ok(r.FENNEC_kWh, r.EnergyPlus_kWh, SYSTEM_TOL, area, 1.0)))
+    return pd.DataFrame(rows)
+
+
 if __name__ == "__main__":
+    if len(sys.argv) > 3 and sys.argv[3] == "gate":
+        g = gate(Path(sys.argv[1]), Path(sys.argv[2]))
+        print(g.to_string(index=False))
+        print("GATE", "PASSED" if g.passed.all() else f"FAILED ({(~g.passed).sum()} of {len(g)})")
+        sys.exit(0 if g.passed.all() else 1)
     for k, v in main(Path(sys.argv[1]), Path(sys.argv[2])).items():
         print("==", k)
         print(v.to_string())

@@ -20,7 +20,8 @@ Choices (FENNEC):
 * Sensible heat per person: 70 W (the data gives activity levels only).
 * Mechanical ventilation: per person + per area rates (ASHRAE 62.1 values in
   the data), running while occupied and the HVAC is in occupied mode (heating or
-  cooling setpoint "on"), as the prototypes' outdoor-air dampers do.
+  cooling setpoint "on"), closed in the first hour of each occupied-mode period
+  (warm-up), as the prototypes' outdoor-air dampers do.
 * Domestic hot water: litres per person and day = service water heating peak
   flow per area x the sum of the weekday SWH schedule x m2 per person (the
   draw is then spread by FENNEC over occupied hours); space types without
@@ -34,9 +35,14 @@ import sys
 
 
 def ventilation_profile(occ: dict, heat: dict, cool: dict) -> dict:
-    """On (1) while occupied and the HVAC is in occupied mode, else 0."""
-    return {k: [1.0 if o > 0 and (h > 0 or c > 0) else 0.0 for o, h, c in zip(d, heat[k], cool[k])]
-            for k, d in occ.items()}
+    """On (1) while occupied and the HVAC is in occupied mode, else 0; closed in the
+    first hour of each occupied-mode period (morning warm-up / cool-down with the
+    outdoor-air dampers shut, as in the prototypes)."""
+    out = {}
+    for k, d in occ.items():
+        hvac = [h > 0 or c > 0 for h, c in zip(heat[k], cool[k])]
+        out[k] = [1.0 if o > 0 and on and hvac[i - 1] else 0.0 for i, (o, on) in enumerate(zip(d, hvac))]
+    return out
 from datetime import date
 from pathlib import Path
 

@@ -111,16 +111,20 @@ With the system and its operation described, FENNEC meets the ASHRAE Guideline 1
 
 ### Comparison with EnergyPlus: DOE medium office
 
-`tools/doe_benchmark.py` compares FENNEC with the ASHRAE 90.1-2019 medium-office prototype (4,982 m2) in EnergyPlus 26.1, Denver (CZ 5B) and Tampa (CZ 2A), same weather files. The building model is tested on its own by replacing the prototype's HVAC with ideal loads (same envelope, gains, infiltration and outdoor-air schedule); sensible loads, annual:
+`tools/doe_benchmark.py ... gate` compares FENNEC with the ASHRAE 90.1-2019 medium-office prototype (4,982 m2) in EnergyPlus 26.1, Denver (CZ 5B) and Tampa (CZ 2A), same weather files, lighting and plug energy aligned to the prototype's. Gate: building loads within 15 % of EnergyPlus run with ideal loads (same envelope, gains, infiltration, outdoor-air schedule), system end uses within 30 % (5-zone FENNEC model of the packaged VAV system); differences under 2 kWh/m2 pass.
 
-| | Denver heating | Denver cooling | Tampa cooling |
-|---|---|---|---|
-| room, without outdoor air | +2 % | -5 % | +10 % |
-| room + outdoor air (dedicated outdoor-air system) | +67 % (77 vs 46 MWh) | 0 % | +9 % |
+| | Denver | Tampa |
+|---|---|---|
+| Heating need, room only | +33 % (6.6 MWh, under 2 kWh/m2) | < 1 MWh |
+| Cooling need, room only | **-18 %** | -1 % |
+| Heating need, room + outdoor air | **+79 %** (82 vs 46 MWh) | < 1 MWh |
+| Cooling need, room + outdoor air | -11 % | 0 % |
+| Fan electricity (VAV) | -6 % | -21 % |
+| Cooling electricity (VAV) | -3 % | -16 % |
+| Delivered heating (VAV) | **+148 %** (120 vs 48 MWh) | < 1 kWh/m2 |
+| Hot-water fuel | -4 % | -13 % |
 
-Tampa heating is under 1 MWh in both tools. Of the extra 31 MWh of heating with outdoor air, 13 MWh comes from the prototype keeping its dampers closed for the first HVAC hour (morning warm-up); FENNEC ventilates whenever the HVAC is on and someone is in.
-
-With the prototype's packaged VAV system modelled as FENNEC's all-air system (gains aligned to the prototype's lighting and plug energy), cooling electricity is within -6 to -20 %, but fan electricity is 46-68 % low and delivered heating 170-270 % high in Denver: the all-air model is not yet reliable for heating and fan energy (see Limits). Hot water: office -4 % (Denver) / -13 % (Tampa); mid-rise apartment +27 %.
+Humid-climate cooling passes. In the cold climate FENNEC's building runs cooler than EnergyPlus': less cooling, more heating, and the error grows with outdoor air (it is the same with the night setback removed in both tools, so it is not the setback recovery). Until this is resolved, treat FENNEC's heating in cold climates as an upper estimate, about 1.5-2.5 x EnergyPlus for an office with outdoor air.
 
 ### Comparison with EN ISO 52016-1
 
@@ -130,7 +134,8 @@ With the prototype's packaged VAV system modelled as FENNEC's all-air system (ga
 
 - One thermal mass node per zone; zones uncoupled.
 - No humidification; no process loads beyond the use profile; zone moisture is a steady-state balance per hour.
-- All-air systems: rooms are fully mixed, so stratified systems (underfloor air) deliver less cooling per m3 than FENNEC assumes. Against the DOE medium office in EnergyPlus, all-air heating (reheat) is overstated 2-4x and fan energy understated by about half; use the outdoor-air system for heating studies.
+- Heating in cold climates is overstated against EnergyPlus (DOE medium office, Denver: room + outdoor air +79 %, VAV delivered heating +148 %); cooling there is understated by 10-20 %. Humid-climate cooling agrees within a few percent.
+- All-air systems: rooms are fully mixed, so stratified systems (underfloor air) deliver less cooling per m3 than FENNEC assumes.
 - Heat pump part-load and capacity loss at low outdoor temperature are not modelled.
 - Design conditions from one year of data are less extreme than ASHRAE's multi-year tables.
 

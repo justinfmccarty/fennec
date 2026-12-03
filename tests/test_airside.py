@@ -155,7 +155,7 @@ def test_all_air_coil_balance(project):
     r = airside.all_air(p, zone, ah, zone.systems.ventilation, h, x_e, pres)
     v = 15.0 * A
     assert np.allclose(h["supply_m3_h"], v)
-    fan = ah.fan_W_per_m3_s * v / 3600
+    fan = ah.fan_W_per_m3_s * v / 3600 * airside.fan_power_fraction(ah, np.ones(1))[0]
     assert np.allclose(r.fan_W, fan)
     f = h["airflow_m3_h"].to_numpy() / v
     t_in = f * h["theta_e"].to_numpy() + (1 - f) * h["theta_air"].to_numpy() + fan / (RHO_CP * v)
@@ -216,3 +216,21 @@ def test_direct_expansion_has_no_chilled_water_pumps(project):
     from fennec.model import Auxiliary
     p = _fixed(project, cooling=Chiller(sink="air", direct_expansion=True), auxiliary=Auxiliary(pumps_heating_fraction=0.0))
     assert fn.run(p).annual["E_pumps_kWh"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_fan_curve_floor_and_full_flow(project):
+    _, ah = _all_air(project)
+    pf = airside.fan_power_fraction(ah, np.array([0.0, 0.1, 0.25, 0.5, 1.0]))
+    assert pf[0] == pf[1] == pf[2]                       # held at its 25 % flow value
+    assert 0.05 < pf[2] < 0.1 and abs(pf[4] - 1) < 0.01  # prototype curve: 7 % at 25 % flow
+    assert np.all(np.diff(pf[2:]) > 0)
+
+
+def test_library_ventilation_closed_in_warmup_hour():
+    from fennec import profiles
+    u = profiles.get("DOE-90.1-2019", "MediumOffice").use_profile
+    hvac = [h > 0 or c > 0 for h, c in zip(u.heating.weekday, u.cooling.weekday)]
+    first = hvac.index(True)
+    assert u.ventilation.weekday[first] == 0 and u.ventilation.weekday[first + 1] == 1
+    hosp = profiles.get("DOE-90.1-2019", "Hospital").use_profile
+    assert all(v == 1 for v in hosp.ventilation.weekday)  # 24 h HVAC: no warm-up hour

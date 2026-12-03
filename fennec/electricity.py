@@ -47,7 +47,8 @@ def simulate_zone(project: Project, zone: Zone, capacity_W: tuple[float, float])
     supply = frac = cycling = t_sup = None
     if isinstance(zone.systems.air, AllAir):
         # second pass: supply air enters the rooms as ventilation at the supply temperature
-        on, cycling, frac, supply, t_sup = airside.supply_flow(zone.systems.air, zone.net_floor_area_m2, res, flow)
+        on, cycling, frac, supply, t_sup = airside.supply_flow(zone.systems.air, zone.net_floor_area_m2, res,
+                                                                (sch.heating > 0) | (sch.cooling > 0))
         h_sup = airside.RHO_CP_WH_M3K * np.where(cycling, 0.0, supply)   # night cycling: room stays as in pass 1
         h_ve = x.H_ve + h_sup
         x.theta_sup = np.divide(x.H_ve * x.theta_e + h_sup * t_sup, h_ve, out=x.theta_e.astype(float).copy(), where=h_ve > 0)
